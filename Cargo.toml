@@ -1,0 +1,8 @@
+[package]
+name = "projectplvsvltra"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bevy = { version = "0.18", features = ["default", "tiff"] }
+geo = "0.33"
