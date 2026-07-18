@@ -4,5 +4,14 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = { version = "0.18", features = ["default", "tiff"] }
+bevy = "0.18"
 geo = "0.33"
+
+# Debug builds are unplayably slow in Bevy without optimizing dependencies.
+# opt-level 1 for our code keeps compile times sane; deps get full opt once
+# and are then cached.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3

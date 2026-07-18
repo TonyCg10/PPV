@@ -1,3 +1,14 @@
 /target
 /assets/maps
 /assets/textures
+errors.json
+.agent-rules
+.opencode
+__pycache__/
+*.pyc
+/target-agent
+geodata_sources.md
+resources_plan.md
+tools/README.md
+CLAUDE.md
+tools/target-agent

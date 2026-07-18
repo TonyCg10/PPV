@@ -1,5 +1,5 @@
 use bevy::prelude::*;
-use bevy::window::{PresentMode, WindowTheme, WindowResolution};
+use bevy::window::{PresentMode, WindowTheme, WindowResolution, WindowLevel};
 
 pub struct WindowsPlugin;
 
@@ -12,6 +12,9 @@ impl Plugin for WindowsPlugin {
                 resolution: WindowResolution::new(1280, 720),
                 present_mode: PresentMode::AutoVsync,
                 window_theme: Some(WindowTheme::Dark),
+                // Debug convenience: keep the window in front so screenshots are
+                // reliable regardless of WM stacking.
+                window_level: if std::env::var("PPV_TOP").is_ok() { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal },
                 ..default()
             }),
             ..default()
