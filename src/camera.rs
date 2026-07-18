@@ -36,7 +36,6 @@ pub struct MouseCamState {
 #[derive(Component)]
 pub struct StrategyCamera {
     pub move_speed: f32,
-    pub zoom_speed: f32,
     pub min_height: f32,
     pub max_height: f32,
 }
@@ -45,7 +44,6 @@ impl Default for StrategyCamera {
     fn default() -> Self {
         Self {
             move_speed: 300.0,
-            zoom_speed: 50.0,
             // Deep zoom: at 0.25 km paint cells the player needs to get close
             // enough to draw a road along Varadero comfortably.
             min_height: 3.0,

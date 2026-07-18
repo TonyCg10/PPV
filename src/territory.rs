@@ -66,12 +66,6 @@ impl ControlGrid {
         )
     }
 
-    pub fn query(&self, world_x: f32, world_z: f32) -> (FactionId, u16) {
-        let (col, row) = Self::world_to_grid(world_x, world_z);
-        let c = self.cells[Self::index(col, row)];
-        (c.faction(), c.influence())
-    }
-
     pub fn apply_influence(&mut self, world_x: f32, world_z: f32, radius: f32, faction: FactionId) {
         let cell_radius = (radius / CELL_W.min(CELL_H)).ceil() as usize;
         let (center_col, center_row) = Self::world_to_grid(world_x, world_z);
