@@ -119,7 +119,15 @@ block the next milestone. The ledger is spent all at once in M15.5.
   overlay shows wear and broken cells; rebuilding resets wear.
   Buildings/areas don't decay yet (network-first scope; revisit if play
   ends rich-and-bored anyway).
-- **M15.4 — The refactor (2026-07-18, before balance):** split the two
+- **M15.4 — The refactor ✅ SHIPPED 2026-07-18** (done as specced, four
+  commits: economy, then urbanism in three passes; behavior verified
+  identical via the env-var harness log-diffed against a pre-refactor
+  baseline + a normalized-line purity diff — zero code lines changed.
+  Deviations from the sketch below: economy's day_tick lives in
+  clock.rs (it IS the day); urbanism's "ui" file became ui/panels/
+  actions to stay under 1.5k lines; demo_paint got its own demo.rs;
+  largest file is carve.rs at 1.2k. Nothing found for the ledger —
+  no wrong foundations surfaced during the move.):** split the two
   organic monoliths — urbanism.rs (6.3k lines) → `src/urbanism/{grid,
   model, carve, roads, paint, sim, undo, input, ui, mod}`; economy.rs
   (3k) → `src/economy/{clock, treasury, flows, labor, fuel, viz, panel,
