@@ -24,18 +24,26 @@ Engine-level detail in `CLAUDE.md` §7. Roadmap-relevant summary:
 - RELIEF_EXAGGERATION is constant (5.0) — should scale with zoom.
 - Water shallow-band world-width varies per quadtree level (cosmetic).
 
-**Known unknowns for T1 ([dev/phase-5-t1-face-the-world.md](dev/phase-5-t1-face-the-world.md)):**
+**Known unknowns beyond T0 (remapped 2026-07-19):**
 
-- **Liquid-map AI — DEFERRED TO TIER 2** (2026-07-17,
-  [discussion/2026-07-17-core-fantasy-rethink.md](discussion/2026-07-17-core-fantasy-rethink.md)):
-  no longer gates phase 4. Geopolitics is asymmetric through Tier 1 —
-  foreign countries are aggregate agents, nobody but the player plays the
-  continuous map. Liquid-map AI is needed only if Tier 2 (symmetric AI
-  countries) or on-map conquest ever happens.
-- **Background churn — the Tier-1 unknown that replaces it:** a static
-  outside world rots (players smell cardboard in ~20 hours; EU4's replay
-  value is a world that changes without you). The aggregate world sim
-  needs crude dynamics — blocs shift, coups happen, abstract wars move
-  prices and refugees. Must be designed before Tier 1 commits.
+- **T1 domestic power transition**
+  ([dev/phase-5-t1-state-works.md](dev/phase-5-t1-state-works.md)): is
+  removal from power a lose state, endless pressure, or continuation as the
+  successor State? Resolve when legitimacy/power is designed; the answer must
+  work across regime configurations rather than impose one election template.
+- **T1 completeness boundary:** the finite competency matrix + integrated
+  crisis exit is settled, but each family still needs its own design. Reopen
+  scope if the matrix expands without changing the exit test.
+- **Background churn — T2's central unknown**
+  ([dev/phase-6-t2-face-the-world.md](dev/phase-6-t2-face-the-world.md)):
+  a static outside world rots. Named aggregate actors need crude autonomous
+  dynamics—blocs shift, coups and abstract wars move prices/people—without
+  prematurely running detailed countries.
+- **Liquid-map AI — T3's central unknown**
+  ([dev/phase-7-t3-world-plays-too.md](dev/phase-7-t3-world-plays-too.md)):
+  symmetric agency and conquest require AI over player-drawn political
+  geography. Retire risk before T2 exits with a bounded headless country spike
+  plus aggregate↔detail conservation tests; do not simulate the whole world at
+  0.25 km.
 - **Watch: Systemic War** (Q4 2026, real rail/road networks instead of
   region mapping) — reassess our differentiation when it ships.

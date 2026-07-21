@@ -24,37 +24,72 @@ costs everywhere.
 
 ## Two sims, two resolutions (2026-07-17)
 
-- **Inside your borders:** the continuous map — deep. The pillar.
-- **Outside:** countries as aggregate, DATA-DRIVEN agents (interests,
-  moods, levers — never hardcoded) with crude background dynamics so the
-  world changes without you. The interface between the two sims is
-  SPATIAL: trade flows through ports, pressure arrives as ships, prices,
-  people.
+- **Inside your borders:** the continuous map — the highest-resolution
+  material substrate on which economy, society and politics meet.
+- **Outside:** one stable interface with three fidelity backends: anonymous
+  sector, named aggregate counterparts, then symmetric countries promoted by
+  sim-LOD when relevant. The interface between inside and outside is SPATIAL:
+  trade flows through ports; pressure arrives as ships, prices and people.
 
-## Geopolitics arrives in tiers (build order = tier order)
+## World fidelity arrives in layers
 
-| Tier | The world is… | Status |
+World fidelity and product checkpoints are separate axes
+([09-tier-checkpoints.md](09-tier-checkpoints.md)):
+
+| Layer | The world is… | Product checkpoint |
 |---|---|---|
-| 0 | a market: prices, buyers, embargo = shock | first pressure system |
-| 1 | a counterpart: agents that sanction, court, aid, threaten — acting ON you, asymmetrically | **THE GAME** |
-| 2 | symmetric players: AI countries playing PPV on their own continuous maps | horizon only; priced as a sequel-sized expansion, not an increment |
+| **W0** | an anonymous sector: market, channels, prices, credit boundary and shocks | T0 foundation + T1 domestic State |
+| **W1** | named aggregate counterparts that sanction, court, aid, invest and threaten | T2 “You Face the World” |
+| **W2** | symmetric countries governing and competing through shared capabilities + sim-LOD | T3 final world |
 
-**War transfers terrain only at Tier 2.** Through Tier 1, war is pressure
-and intervention — blockades, threats, shocks — never conquest.
+**War transfers terrain only at W2/T3.** Through W1/T2, war is pressure and
+intervention—blockades, sanctions, threats and shocks—never conquest. W1
+deepens W0; W2 preserves aggregate actors as its low-fidelity layer.
 
-## Inspirations — blended *shallowly* on purpose
+## One pillar, asymmetric depth (settled 2026-07-19)
 
-| System | Inspiration | Depth |
+**The pillar is spatial governance.** The map is not one minigame beside
+economy, politics and society; it is their shared territory, interface and
+material memory. Infrastructure and logistics are the player's principal
+instrument and receive the highest spatial resolution and most frequent
+direct control. The other domains are not decorative: they supply the
+viability, authority, human purpose and consequences that prevent the game
+from becoming a construction sandbox.
+
+| Domain | Role in the same loop | Intended depth |
 |---|---|---|
-| Infrastructure & logistics | (the novel pillar) | **DEEP — the game** |
-| Construction & urbanism | Anno / Workers & Resources / Cities-lite | shallow expression of the map |
-| Economy | world market + Vic3 as ANTI-model (province artifacts) | shallow expression of the map |
-| Politics | Democracy 4 (its politics, NOT its one-country isolation) | shallow expression of the map |
-| Geopolitics | tiered, asymmetric-first (see above) | shallow until Tier 2 earns depth |
-| War | pressure/intervention until Tier 2 | shallow expression of the map |
+| Territory, infrastructure & logistics | Where and how government materializes | High spatial resolution; direct, frequent verbs; topology/capacity/construction/upkeep |
+| Economy | What is viable, who owns/pays/consumes, what is sacrificed | Strategically complete and causally deep; aggregated by relevant goods, areas, sectors and groups |
+| Society | Who works, benefits, loses, moves and organizes | Persistent territorial cohorts; indirect and inertial, not individual people |
+| Politics | Who may decide, block and implement, and at what power cost | Consequential actors/institutions/reforms; aggregated and episodic, not a detached slider game |
+| Geopolitics | How the world applies opportunity and pressure through the map | W0→W1→W2, asymmetric-first; external actions must land in ports, flows, territory or people |
+| War | Territorial pressure, then conquest only when the world can play | Logistics-first; pressure/intervention through W1/T2, terrain transfer at W2/T3 |
 
-**One deep pillar:** infrastructure & logistics on the continuous map.
-Every other system exists to make the spatial layer matter. If a system
-can stay shallow and still feed the map, it stays shallow.
+The shared causal loop is:
+
+`territory/networks → economy → society → politics → state decisions → territory/networks`.
+
+Depth therefore has four separate dimensions: **resolution** (how much is
+represented), **causal depth** (how far effects propagate), **decisional
+depth** (how many genuinely different strategies exist), and **attention
+density** (how much clicking/UI time it demands). PPV gives every governing
+domain high causal and decisional depth, but reserves high resolution and
+attention mainly for facts whose topology, localization or microstructure
+changes a decision.
+
+The source inspirations are borrowed selectively:
+
+- From Vic3: employment, ownership, income, consumption and interests as
+  material causes — not its simulation volume or province artifacts.
+- From Democracy 4: delayed effects, winners/losers and changing coalitions —
+  not a self-contained national slider optimizer.
+- From HOI4: a brutally clear primary instrument — not making every other
+  domain a decorative supplier of bonuses.
+- From Anno / Workers & Resources / Cities-lite: visible construction and
+  flows — lifted to governing scale, without vehicle-by-vehicle micromanagement.
+
+**Compression rule:** if ten variables can become one without changing a
+strategy, conflict or spatial consequence, aggregate them. Promote detail only
+when it creates a new choice, autonomous behavior or legible tradeoff.
 
 Next: [01-settled-decisions.md](01-settled-decisions.md)

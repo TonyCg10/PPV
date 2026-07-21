@@ -217,6 +217,30 @@ pub(crate) fn stamp_road_cells(grid: &mut ZoneGrid, path: &[Vec2], rail: bool) {
     }
 }
 
+/// Visit every cell a road polyline covers (0.1 km steps + the orthogonal
+/// bridge on diagonal steps — the same walk as stamp_road_cells), collecting
+/// their grid indices. Used to enrol a freshly committed PLAYER stroke as
+/// obras (loader/demo roads call finalize_road directly and stay instant).
+pub(crate) fn road_cells(grid: &ZoneGrid, path: &[Vec2], out: &mut Vec<usize>) {
+    let mut prev_cell: Option<(usize, usize)> = None;
+    for w in path.windows(2) {
+        let seg = w[1] - w[0];
+        let steps = (seg.length() / 0.1).ceil().max(1.0) as usize;
+        for i in 0..=steps {
+            let p = w[0] + seg * (i as f32 / steps as f32);
+            if let Some((c, r)) = grid.cell_at_world(p.x, p.y) {
+                if let Some((pc, pr)) = prev_cell {
+                    if pc != c && pr != r {
+                        out.push(grid.idx(pc, r));
+                    }
+                }
+                out.push(grid.idx(c, r));
+                prev_cell = Some((c, r));
+            }
+        }
+    }
+}
+
 pub(crate) fn finalize_road(
     points: &[Vec2],
     net: &mut RoadNetwork,
@@ -321,6 +345,7 @@ pub(crate) fn finish_road_stroke(
     mut undo_stack: ResMut<UndoStack>,
     field: Option<Res<crate::routing::CostField>>,
     mut treasury: ResMut<crate::economy::Treasury>,
+    mut obras: ResMut<crate::economy::Obras>,
     mut status: ResMut<Status>,
 ) {
     if buttons.just_released(MouseButton::Left) {
@@ -361,17 +386,44 @@ pub(crate) fn finish_road_stroke(
         let added = finalize_road(&pts, &mut net, &mut grid, &areas, rail);
         if added > 0 {
             treasury.0 -= cost;
+            // M15.5: the committed way enters en-obra — a dirt track that
+            // routes but pays terrain cost + base capacity until materials
+            // (aridos, +tablones for rail) pave it. Instant mode no-ops.
+            let start = net.paths.len() - added;
+            let mut cells = Vec::new();
+            for k in start..net.paths.len() {
+                road_cells(&grid, &net.paths[k], &mut cells);
+            }
+            let obra_cells = cells.len();
+            for i in cells {
+                obras.queue_way(i, rail);
+            }
             undo_stack.0.push(UndoAction::Roads { count: added, cost });
-            say(
-                &mut status,
-                format!(
-                    "{} trazado: {} tramo(s), coste {}{}",
-                    if rail { "Ferrocarril" } else { "Carretera" },
-                    added,
-                    crate::economy::fmt_money(cost),
-                    if added > 1 { " (recortado al entrar en areas)" } else { "" }
-                ),
-            );
+            if !obras.instant && obra_cells > 0 {
+                say(
+                    &mut status,
+                    format!(
+                        "{} en obra: {} tramo(s), {} celda(s) piden aridos{} (coste {}) — conecta una Cantera{}",
+                        if rail { "Ferrocarril" } else { "Carretera" },
+                        added,
+                        obra_cells,
+                        if rail { "/tablones" } else { "" },
+                        crate::economy::fmt_money(cost),
+                        if rail { " y un Aserradero" } else { "" }
+                    ),
+                );
+            } else {
+                say(
+                    &mut status,
+                    format!(
+                        "{} trazado: {} tramo(s), coste {}{}",
+                        if rail { "Ferrocarril" } else { "Carretera" },
+                        added,
+                        crate::economy::fmt_money(cost),
+                        if added > 1 { " (recortado al entrar en areas)" } else { "" }
+                    ),
+                );
+            }
         } else if had {
             say(&mut status, "El trazo quedo entero dentro de un area: nada que construir");
         }

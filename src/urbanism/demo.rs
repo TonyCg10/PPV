@@ -21,6 +21,7 @@ pub(crate) fn demo_paint(
     mut pending: ResMut<PendingBoundary>,
     mut tool: ResMut<PaintTool>,
     mut treasury: ResMut<crate::economy::Treasury>,
+    mut obras: ResMut<crate::economy::Obras>,
     mut status: ResMut<Status>,
 ) {
     if *done || !grid.ready || std::env::var("PPV_DEMO").is_err() {
@@ -269,6 +270,27 @@ pub(crate) fn demo_paint(
         &mut treasury,
         &mut status,
     );
+    // M15.6 step 0 probe: the RECONVERSION verb (delimit-then-decide) —
+    // switch the fresh cane field to Cultivos and back. Development must
+    // survive only where the new exploit qualifies (both directions here:
+    // farmable soil qualifies for both), and the área must end as Cana so
+    // the downstream chain probes (Central -> Azucar) stay valid.
+    for flip in [Exploit::Cultivos, Exploit::Cana] {
+        develop_area(
+            eco,
+            flip,
+            &mut areas,
+            &mut grid,
+            suit.as_deref(),
+            &deposits,
+            &mut treasury,
+            &mut status,
+        );
+    }
+    println!(
+        "[URBAN] DEMO reconversion: exploit final {:?} (debe ser Cana)",
+        areas.list[eco].exploit
+    );
     // 5. M0.5 wand smoke test: find real forest near the demo scene, let the
     //    wand PROPOSE its boundary, commit it as a Madera económica — the
     //    whole flood -> contour-trace -> clip-to-qualifying chain in one go.
@@ -422,6 +444,78 @@ pub(crate) fn demo_paint(
             println!(
                 "[URBAN] DEMO ZEE: particion '{}' ahora Especial (desarrollo -40%, produccion +15%)",
                 pdef.name
+            );
+        }
+    }
+    //    d2) M15.9 BUROCRACIA probe (pure-function, deterministic): a Campo
+    //    office administering 100 urban cells is badly mismatched; the three
+    //    responses each measurably move the number. Verifies partition_admin
+    //    without a full solve.
+    {
+        use crate::economy::partition_admin;
+        let mixed = [100u32, 0, 0, 0]; // 100 urban cells under...
+        let (tol_cost, tol_mm) = partition_admin(PartitionKind::Campo, false, mixed);
+        let (inv_cost, inv_mm) = partition_admin(PartitionKind::Campo, true, mixed); // INVEST
+        let (sub_cost, sub_mm) = partition_admin(PartitionKind::Metro, false, mixed); // SUBDIVIDE (right kind)
+        println!(
+            "[URBAN] DEMO BUROCRACIA (100 urb): tolera Campo ${:.0} x{:.2} | reforzada ${:.0} x{:.2} | subdivide->Metro ${:.0} x{:.2}",
+            tol_cost, tol_mm, inv_cost, inv_mm, sub_cost, sub_mm
+        );
+        assert!(sub_mm < tol_mm && inv_mm < tol_mm, "invest+subdivide must beat tolerate");
+    }
+    // 8. M15.5 OBRAS probe (skipped under PPV_BUILD=instant — nothing gates):
+    //    a Cantera on the nearest real quarry deposit, force-developed as
+    //    SETUP so it produces áridos from day 1, plus a short ROAD OBRA
+    //    fanning out from it. Over the next game days the áridos truck to the
+    //    stub and it COMPLETES — [TICKER] OBRA TERMINADA. The star city's
+    //    growth cells are obras too now: they need tablones (no aserradero
+    //    here) so they read SIN MATERIALES — the endogenous brake, visible.
+    if !obras.instant {
+        if let Some(dep) = deposits
+            .0
+            .iter()
+            .filter(|(_, _, k)| *k == DepositKind::Cantera)
+            .min_by(|a, b| a.1.distance(centre).total_cmp(&b.1.distance(centre)))
+            .map(|t| t.1)
+        {
+            let cant = areas.create(AreaKind::Economica);
+            areas.list[cant].exploit = Some(Exploit::Cantera);
+            areas.list[cant].color = Exploit::Cantera.color();
+            areas.list[cant].name = format!("{} (Cantera)", areas.list[cant].name);
+            commit_boundary(
+                stamp_polygon(StampShape::Cuadrado, dep, 1.5),
+                cant,
+                &mut areas,
+                &mut grid,
+                suit.as_deref(),
+                &deposits,
+                false,
+                &mut undo_stack,
+                &mut status,
+            );
+            let cid = (cant + 1) as u16;
+            let mut dev = 0usize;
+            for i in 0..grid.area.len() {
+                if grid.area[i] == cid {
+                    grid.developed[i] = true;
+                    dev += 1;
+                }
+            }
+            // A ~3 km road obra stub touching the cantera (materials reach it).
+            let mut obra_n = 0usize;
+            if let Some((c0, r0)) = grid.cell_at_world(dep.x, dep.y) {
+                for dc in 1..=12usize {
+                    let c = c0 + dc;
+                    if c < grid.cols {
+                        grid.mark_way(c, r0, false);
+                        obras.queue_way(grid.idx(c, r0), false);
+                        obra_n += 1;
+                    }
+                }
+            }
+            println!(
+                "[URBAN] DEMO obras: Cantera de {} celdas desarrollada + carretera en obra de {} celdas junto al yacimiento (debe TERMINAR con aridos)",
+                dev, obra_n
             );
         }
     }

@@ -178,11 +178,16 @@ impl Good {
     }
 
     /// Import availability t/day per channel (bloc, gray). Fuel and FOOD
-    /// (M10: the state buys the ration shortfall) import at T0.
+    /// (M10: the state buys the ration shortfall) import at T0. M15.6:
+    /// construction materials too — the obras bootstrap floor (an island
+    /// without quarries builds, expensively; degrade-never-zero). Numbers
+    /// first-guess → ledger.
     fn base_import_avail(self) -> (f32, f32) {
         match self {
             Good::Fuel => (400.0, 120.0),
             Good::Cultivos => (800.0, 250.0),
+            Good::Cantera => (150.0, 50.0),
+            Good::Tablones => (80.0, 25.0),
             _ => (0.0, 0.0),
         }
     }
@@ -331,7 +336,18 @@ impl WorldMarket {
     pub fn export_caps(&self) -> [f32; NGOODS] {
         GOODS.map(|g| g.base_export_cap() * self.world_mult)
     }
+
+    /// M15.8: the scripted-event price multiplier on a good (1.0 = base) —
+    /// the Mercado panel marks event-moved prices.
+    pub fn event_mult(&self, g: Good) -> f64 {
+        self.rows[g.idx()].mult
+    }
 }
+
+/// M15.8: the Mercado panel toggle ("Mercado" button in Capas) — the
+/// spreadsheet the player plays against finally has a UI.
+#[derive(Resource, Default)]
+pub struct ShowMarket(pub bool);
 
 // === THE SCRIPTED SPINE (piece 5) ==============================================
 

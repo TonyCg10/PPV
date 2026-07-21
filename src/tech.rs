@@ -315,6 +315,7 @@ impl TechState {
 pub fn tech_daily(
     clock: Res<GameClock>,
     flow: Res<crate::economy::FlowState>,
+    debt: Res<crate::economy::Debt>,
     mut tech: ResMut<TechState>,
     mut ticker: ResMut<Ticker>,
     mut last_day: Local<u32>,
@@ -353,10 +354,13 @@ pub fn tech_daily(
     }
     // Education: price and drift. The CHARGE happens in day_tick with the
     // other fixed bills (before imports spend the rest) so the treasury's
-    // daily floor is an honest $0.
+    // daily floor is an honest $0. M15.6 debt-lite: AUSTERIDAD auto-cuts
+    // the budget to Off behavior (no spend, literacy decays) — the chosen
+    // level is remembered and resumes when the debt recovers.
+    let edu = if debt.austerity { EduLevel::Off } else { tech.edu };
     let pop = flow.population as f64;
-    tech.edu_cost = pop * tech.edu.cost_per_pop();
-    let (rate, ceil) = tech.edu.drift();
+    tech.edu_cost = pop * edu.cost_per_pop();
+    let (rate, ceil) = edu.drift();
     if rate >= 0.0 {
         tech.literacy = (tech.literacy + rate).min(ceil.max(tech.literacy));
     } else {

@@ -72,6 +72,7 @@ mod clock;
 mod flows;
 mod fuel;
 mod labor;
+mod obras;
 mod panel;
 mod treasury;
 mod viz;
@@ -80,6 +81,7 @@ pub use clock::*;
 pub use flows::*;
 pub use fuel::*;
 pub use labor::*;
+pub use obras::*;
 pub use panel::*;
 pub use treasury::*;
 pub use viz::*;
@@ -124,8 +126,12 @@ impl Plugin for EconomyPlugin {
             .insert_resource(FlowState::default())
             .insert_resource(Population::default())
             .insert_resource(Overlays::default())
+            .insert_resource(Obras::from_env())
+            .insert_resource(Debt::default())
+            .insert_resource(Fiscal::default())
             .insert_resource(Ticker::default())
             .insert_resource(WorldMarket::default())
+            .insert_resource(crate::market::ShowMarket::default())
             .insert_resource(ImportOrders::default())
             .insert_resource(PortUpgrades::default())
             .insert_resource(FoodPolicy::default())
@@ -139,25 +145,36 @@ impl Plugin for EconomyPlugin {
             .add_systems(
                 Update,
                 (
-                    frame_probe,
-                    pause_key,
-                    time_buttons,
-                    embargo_key,
-                    day_tick,
-                    crate::market::market_events,
-                    crate::tech::tech_daily,
-                    crate::plans::stats_daily,
-                    crate::plans::plans_daily,
-                    econ_test_cut,
-                    draw_trucks,
-                    draw_congestion,
-                    draw_flows,
-                    draw_load,
-                    draw_wear,
-                    draw_worker_paths,
-                    draw_export_path,
-                    update_econ_ui,
-                    update_ticker_ui,
+                    // The daily logic, strictly ordered (day_tick before the
+                    // events that read its solve). Nested to stay under Bevy's
+                    // 20-element system-tuple ceiling now the draws grew.
+                    (
+                        frame_probe,
+                        pause_key,
+                        time_buttons,
+                        embargo_key,
+                        day_tick,
+                        crate::market::market_events,
+                        crate::tech::tech_daily,
+                        crate::plans::stats_daily,
+                        crate::plans::plans_daily,
+                        econ_test_cut,
+                    )
+                        .chain(),
+                    // The map/UI draws — order-independent among themselves,
+                    // all after the logic group.
+                    (
+                        draw_trucks,
+                        draw_congestion,
+                        draw_flows,
+                        draw_load,
+                        draw_wear,
+                        draw_obras,
+                        draw_worker_paths,
+                        draw_export_path,
+                        update_econ_ui,
+                        update_ticker_ui,
+                    ),
                 )
                     .chain()
                     .after(crate::urbanism::tick_sim),

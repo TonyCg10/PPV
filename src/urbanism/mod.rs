@@ -76,6 +76,8 @@ impl Plugin for UrbanismPlugin {
             .insert_resource(BoundaryPreview::default())
             .insert_resource(Deposits::default())
             .insert_resource(HoverExploit::default())
+            .insert_resource(ExploitMenu::default())
+            .insert_resource(PanelDrag::default())
             .insert_resource(GuideMode::default())
             .insert_resource(Status(
                 "Listo. Guia (arriba) elige que ilumina el mapa.".into(),
@@ -108,11 +110,13 @@ impl Plugin for UrbanismPlugin {
                     select_tool,
                     boundary_keys,
                     ui_buttons,
+                    drag_panels,
                     paint_zones,
                     finish_road_stroke,
                     finish_paint_stroke,
                     undo,
                     demo_paint,
+                    crate::startstate::birth_production,
                     tick_sim,
                     update_boundary_preview,
                     update_paint_maps,
@@ -134,6 +138,7 @@ impl Plugin for UrbanismPlugin {
                     update_partition_panel,
                     update_policy_panel,
                     update_stats_panel,
+                    update_market_panel,
                     update_target_chip,
                     update_status_text,
                 ),

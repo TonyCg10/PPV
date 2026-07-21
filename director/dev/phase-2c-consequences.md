@@ -119,7 +119,7 @@ Escambray). Exit: confirm G-adopt feel in the validation play session.
 - **Done when:** drawing Matanzas → Cienfuegos over the hills visibly
   costs more than the coast route, and the ghost hugs the valleys.
 
-## M2 — Wallet + calendar (Tier 0-lite)
+## M2 — Wallet + calendar (T0/W0 foundation-lite)
 
 **✅ SHIPPED 2026-07-17, together with M3** (`src/economy.rs`; notes in
 CLAUDE.md §5): treasury + capital costs (roads priced by the M1 query,
@@ -200,7 +200,7 @@ The Tier-0 geopolitics receptor built directly into logistics.
   down; reserve empty ⇒ trickle floor (the 1991 oxen). No frozen map, no
   W&R death spiral.
 - **Embargo toggle** (env var / debug button): tankers stop. This is the
-  Special Period smoke test and the first taste of Tier 1 pressure.
+  Special Period smoke test and the first taste of W1/T2 pressure.
 - **Done when:** flipping the embargo mid-game produces a visible,
   survivable national slowdown that the player can route around.
 

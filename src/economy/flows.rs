@@ -41,6 +41,9 @@ pub enum Cargo {
     Goods(Exploit),
     /// Commuting workers (M5) — capacity-tons are workers × WORKER_TONS.
     Workers,
+    /// M15.5: construction materials (áridos/tablones) hauling to an obra.
+    /// Distinct so trucks/overlays tint it and export accounting ignores it.
+    Materials(Good),
 }
 
 /// One solved flow on the lattice.
@@ -65,7 +68,7 @@ impl FlowRoute {
     pub fn workers(&self) -> f32 {
         match self.cargo {
             Cargo::Workers => self.tons / WORKER_TONS,
-            Cargo::Goods(_) => 0.0,
+            Cargo::Goods(_) | Cargo::Materials(_) => 0.0,
         }
     }
 }
@@ -140,12 +143,26 @@ pub struct FlowState {
     pub clearing_food: f64,
     /// M10: the day's wage bill (charged by day_tick — B2 made real).
     pub wages: f64,
-    /// M11: the day's admin drag (developed cells x rate x partition mult).
+    /// M11: the day's admin drag. M15.9: now the whole burocracia bill —
+    /// per-partition offices (content-scaled, mismatch-priced) + the
+    /// divisions' fixed institutional costs (gov_cost).
     pub admin: f64,
+    /// M15.9 per-partition ledgers (the panel's carga + why-line):
+    /// daily office bill, weighted effective mismatch, and developed
+    /// cells by CONTENT_CLASSES order.
+    pub part_admin_by: Vec<f32>,
+    pub part_mismatch_by: Vec<f32>,
+    pub part_class_by: Vec<[u32; 4]>,
+    /// M15.9: developed cells per división id (index 0 unused).
+    pub div_dev_by: Vec<u32>,
+    /// M15.9: the divisions' institutional bill (part of `admin`).
+    pub gov_cost: f64,
     /// What the import orders actually SPENT today (chip's Gastos line —
     /// the food bill was invisible and read as a frozen treasury).
     pub spend_food: f64,
     pub spend_fuel: f64,
+    /// M15.6: the day's imported construction materials bill (obras).
+    pub spend_obras: f64,
     /// M15: every network cell (grid index) with its load fraction at the
     /// last solve — the wear pass and the Estado overlay walk this.
     pub net_cells: Vec<(u32, f32)>,
@@ -382,12 +399,16 @@ pub(crate) fn solve_flows(
     field: &CostField,
     suit: Option<&crate::suitability::Suitability>,
     fuel_factor: f32,
+    // M15.6 debt-lite: labor-supply multiplier (austerity morale, 1.0 normal).
+    morale: f32,
     day: u32,
     market: &WorldMarket,
     upgrades: &PortUpgrades,
     policy: FoodPolicy,
     partitions: &crate::urbanism::Partitions,
+    divisions: &crate::urbanism::Divisions,
     tech: &crate::tech::TechState,
+    obras: &mut Obras,
     flow: &mut FlowState,
     pop: &mut Population,
 ) {
@@ -433,6 +454,11 @@ pub(crate) fn solve_flows(
     flow.food_supplied = 0.0;
     flow.wages = 0.0;
     flow.admin = 0.0;
+    flow.part_admin_by = vec![0.0; partitions.list.len()];
+    flow.part_mismatch_by = vec![1.0; partitions.list.len()];
+    flow.part_class_by = vec![[0u32; 4]; partitions.list.len()];
+    flow.div_dev_by = vec![0; divisions.list.len() + 1];
+    flow.gov_cost = 0.0;
     flow.has_dock = false;
     flow.dock_centroids.clear();
     let Some((bc0, br0, bc1, br1)) = grid.active else {
@@ -478,15 +504,49 @@ pub(crate) fn solve_flows(
             let Some(def) = areas.list.get(ai) else { continue };
             if grid.developed[i] {
                 developed_cells[ai] += 1;
-                // M11: the cell's partition speaks — output bonus (ZEE)
-                // and the daily admin drag both live here.
+                // M15.9 burocracia: the cell's CONTENT CLASS meets its
+                // partition's specialization contract. Class counts feed
+                // the office pricing after the loop; a badly mismatched
+                // cell also produces less (the output penalty).
+                let class = match def.kind {
+                    AreaKind::Urbana => crate::urbanism::ContentClass::Urban,
+                    AreaKind::Puerto => crate::urbanism::ContentClass::Port,
+                    AreaKind::Economica => {
+                        if def.exploit.is_some_and(|e| e.is_mill()) {
+                            crate::urbanism::ContentClass::Industry
+                        } else {
+                            crate::urbanism::ContentClass::Agro
+                        }
+                    }
+                };
+                let class_idx = crate::urbanism::CONTENT_CLASSES
+                    .iter()
+                    .position(|k| *k == class)
+                    .unwrap();
+                let pi = grid.partition[i] as usize;
+                let mut m_eff = 1.0f32;
+                if pi > 0 && pi <= partitions.list.len() {
+                    flow.part_class_by[pi - 1][class_idx] += 1;
+                    let p = &partitions.list[pi - 1];
+                    m_eff = cell_mismatch(p.kind, p.reinforced, class);
+                } else {
+                    // Unpartitioned ground: the old flat drag, no contract.
+                    flow.admin += ADMIN_PER_CELL;
+                }
+                let d = grid.division[i] as usize;
+                if d > 0 && d < flow.div_dev_by.len() {
+                    flow.div_dev_by[d] += 1;
+                }
                 let pk = crate::urbanism::cell_partition_kind(grid, partitions, i);
-                flow.admin += ADMIN_PER_CELL * pk.map(|k| k.admin_mult()).unwrap_or(1.0);
                 if def.kind == AreaKind::Economica {
                     if let Some(e) = def.exploit {
                         // Mills don't harvest — their capacity is cells, not soil.
                         if !e.is_mill() {
-                            let m = pk.map(|k| k.output_mult()).unwrap_or(1.0);
+                            let mut m = pk.map(|k| k.output_mult()).unwrap_or(1.0);
+                            // M15.9: an overloaded office administers badly.
+                            if m_eff >= OUTPUT_MISMATCH_AT {
+                                m *= OUTPUT_MISMATCH_MULT;
+                            }
                             let s0 = suit.map(|s| s.score(c, r, e.score())).unwrap_or(1.0);
                             // M12: Riego/Fertilizantes move the yield curve.
                             yield_sum[ai] += tech.yield_score(e, s0) * m;
@@ -511,6 +571,24 @@ pub(crate) fn solve_flows(
         .into_iter()
         .map(|(ai, (sum, cnt))| (ai, sum / cnt as f32))
         .collect();
+    // M15.9: price the political layers. Every OFFICE bills through THE
+    // pricing function (partition_admin — panels and the headless probe
+    // use the same one); every INSTITUTION with developed content pays a
+    // whole provincial government, the empty ones a nominal registry.
+    for (pi, p) in partitions.list.iter().enumerate() {
+        let (cost, mm) = partition_admin(p.kind, p.reinforced, flow.part_class_by[pi]);
+        flow.part_admin_by[pi] = cost as f32;
+        flow.part_mismatch_by[pi] = mm;
+        flow.admin += cost;
+    }
+    for d in 1..flow.div_dev_by.len() {
+        flow.gov_cost += if flow.div_dev_by[d] > 0 {
+            GOV_DIV_DAY
+        } else {
+            GOV_DIV_EMPTY_DAY
+        };
+    }
+    flow.admin += flow.gov_cost;
     // M8: explicit port throughput — only WORKING ports (developed dock
     // cells) have capacity; exports fill it first, imports take the rest.
     for &(ai, _) in &flow.dock_centroids {
@@ -558,12 +636,24 @@ pub(crate) fn solve_flows(
             }
         }
     }
-    let eff: Vec<f32> = cells.iter().map(|&i| field.effective(grid, i)).collect();
+    // M15.5: an en-obra way is a dirt track — it routes, but pays TERRAIN
+    // cost (no road/rail discount) and BASE capacity (no rail 8x) until the
+    // materials pave it. field.mult is the raw terrain multiplier (x8 fixed).
+    let eff: Vec<f32> = cells
+        .iter()
+        .map(|&i| {
+            if obras.building(i) {
+                field.mult[i] as f32 / 8.0
+            } else {
+                field.effective(grid, i)
+            }
+        })
+        .collect();
     // M14: per-NODE capacity — rail cells carry RAIL_CAP_MULT x the road
-    // cap (the whole point of paying 5x to build them).
+    // cap (the whole point of paying 5x to build them). M15.5: not until laid.
     let capn: Vec<f32> = cells
         .iter()
-        .map(|&i| if grid.rail[i] { cap * RAIL_CAP_MULT } else { cap })
+        .map(|&i| if grid.rail[i] && !obras.building(i) { cap * RAIL_CAP_MULT } else { cap })
         .collect();
     let mut load = vec![0.0f32; nn];
 
@@ -610,7 +700,8 @@ pub(crate) fn solve_flows(
                 // M10: a hungry town sends weaker crews (0.5 floor — the
                 // ration shortfall slows the country, never stops it).
                 let hunger = 0.5 + 0.5 * pop.fed_prev.get(ai).copied().unwrap_or(1.0);
-                supply[ai] = people * WORKFORCE_SHARE * hunger;
+                // M15.6: austerity morale scales the whole workforce.
+                supply[ai] = people * WORKFORCE_SHARE * hunger * morale;
             }
             AreaKind::Economica if areas.list[ai].exploit.is_some() => {
                 let e = areas.list[ai].exploit.unwrap();
@@ -1021,6 +1112,140 @@ pub(crate) fn solve_flows(
         }
     }
 
+    // === M15.5 OBRAS: domestic materials build the en-obra cells ===========
+    // Áridos (Cantera) + tablones (Aserradero) route to construction sites
+    // on the SAME lattice, closest site first, consuming capacity — building
+    // congests the network deliberately. Obras eat their material BEFORE the
+    // export loop, so the two once-export-only goods gain their internal
+    // consumer (the dangling thread the contract named). Sites complete in
+    // day_tick once BOTH materials have arrived.
+    if !obras.sites.is_empty() {
+        for s in obras.sites.values_mut() {
+            s.reachable = false;
+            s.deliv = 0.0;
+        }
+        // (material index 0=áridos 1=tablones, source exploit, good).
+        let materials: [(usize, Exploit, Good); 2] = [
+            (0, Exploit::Cantera, Good::Cantera),
+            (1, Exploit::Aserradero, Good::Tablones),
+        ];
+        for (mat, src_e, good) in materials {
+            let need_of = |s: &ObraSite| {
+                if mat == 0 {
+                    s.need_ar - s.got_ar
+                } else {
+                    s.need_tb - s.got_tb
+                }
+            };
+            let src_ready = |remaining: &[f32]| {
+                (0..na).any(|ai| remaining[ai] > 0.05 && areas.list[ai].exploit == Some(src_e))
+            };
+            if !src_ready(&remaining) {
+                continue;
+            }
+            // Two passes: the congestion penalty reroutes around saturation,
+            // exactly like mills/goods (one pass adds one route per site).
+            for _pass in 0..2 {
+                let seeds: Vec<(u32, u32)> = obras
+                    .sites
+                    .iter()
+                    .filter(|(_, s)| need_of(s) > 0.05)
+                    .filter_map(|(&iu, _)| node_of.get(&(iu as usize)).map(|&n| (n, n)))
+                    .collect();
+                if seeds.is_empty() || !src_ready(&remaining) {
+                    break;
+                }
+                let cell_cost = |n: u32| -> f32 {
+                    let base = eff[n as usize];
+                    if load[n as usize] >= capn[n as usize] {
+                        base * CONGESTION_PENALTY
+                    } else {
+                        base
+                    }
+                };
+                let (dist, parent, origin) = lattice_dijkstra(nn, &seeds, &cell_cost, &nbr);
+                let best_entry = |ai: usize| -> Option<u32> {
+                    entries[ai]
+                        .iter()
+                        .copied()
+                        .filter(|&n| dist[n as usize].is_finite())
+                        .min_by(|a, b| dist[*a as usize].total_cmp(&dist[*b as usize]))
+                };
+                let mut order: Vec<usize> = (0..na)
+                    .filter(|&ai| {
+                        remaining[ai] > 0.05
+                            && areas.list[ai].exploit == Some(src_e)
+                            && !entries[ai].is_empty()
+                    })
+                    .collect();
+                order.sort_by(|&a, &b| {
+                    let da = best_entry(a).map(|n| dist[n as usize]).unwrap_or(f32::INFINITY);
+                    let db = best_entry(b).map(|n| dist[n as usize]).unwrap_or(f32::INFINITY);
+                    da.total_cmp(&db)
+                });
+                let mut progress = false;
+                for ai in order {
+                    let Some(entry) = best_entry(ai) else { continue };
+                    let site_cell = cells[origin[entry as usize] as usize] as u32;
+                    // Reachable regardless of whether tons actually flow (the
+                    // SIN RUTA vs SIN MATERIALES distinction for the panel).
+                    let need = match obras.sites.get_mut(&site_cell) {
+                        Some(s) => {
+                            s.reachable = true;
+                            need_of(s)
+                        }
+                        None => continue,
+                    };
+                    if need <= 0.05 {
+                        continue;
+                    }
+                    // Walk source entry -> site along the parent chain.
+                    let mut path = vec![entry];
+                    let mut n = entry;
+                    while parent[n as usize] != u32::MAX {
+                        n = parent[n as usize];
+                        path.push(n);
+                    }
+                    let residual = path
+                        .iter()
+                        .map(|&n| capn[n as usize] - load[n as usize])
+                        .fold(f32::INFINITY, f32::min);
+                    let tons = remaining[ai].min(need).min(residual.max(0.0)) * fuel_factor;
+                    if tons <= 0.05 {
+                        continue;
+                    }
+                    for &n in &path {
+                        load[n as usize] += tons;
+                    }
+                    remaining[ai] -= tons;
+                    if let Some(s) = obras.sites.get_mut(&site_cell) {
+                        if mat == 0 {
+                            s.got_ar += tons;
+                        } else {
+                            s.got_tb += tons;
+                        }
+                        s.deliv += tons;
+                    }
+                    path.reverse(); // trucks ride source -> site
+                    let (pts, cum) = route_geometry(&path, &cells, cols);
+                    flow.routes.push(FlowRoute {
+                        area: ai,
+                        dest: None,
+                        cargo: Cargo::Materials(good),
+                        pts,
+                        cum,
+                        tons,
+                        wkm: dist[entry as usize],
+                    });
+                    progress = true;
+                }
+                if !progress {
+                    break;
+                }
+            }
+        }
+    }
+
     // === EXPORTS ===========================================================
     // Wall 2: per-good residual world demand. Closest fields (assigned
     // first) fill the quota; the marginal field finds no buyer. Since M9
@@ -1239,6 +1464,7 @@ pub(crate) fn solve_flows(
                 match rt.cargo {
                     Cargo::Goods(e) => e.label(),
                     Cargo::Workers => "obreros",
+                    Cargo::Materials(g) => g.label(),
                 },
                 rt.tons,
                 rt.cum.last().copied().unwrap_or(0.0),

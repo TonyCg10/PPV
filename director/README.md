@@ -15,7 +15,7 @@ Two sub-folders, two speeds (2026-07-17):
   section says exactly what to change in `dev/` (and/or the numbered
   design docs) — apply it, then mark the discussion applied.
 
-Last update: **2026-07-17**.
+Last update: **2026-07-19**.
 
 ## File hierarchy
 
@@ -37,28 +37,29 @@ director/
 ├── 08-political-partitions.md       Partitions are POLITICAL (country →
 │                                    division → partition); resources are cell
 │                                    DATA; only Económica areas develop/exploit
-├── 09-tier-checkpoints.md           THE FINAL GOALS as three shippable games:
-│                                    T0 Island Works / T1 Face the World /
-│                                    T2 World Plays Too (+ timeline posture)
+├── 09-tier-checkpoints.md           THE FINAL GOALS: four product checkpoints
+│                                    T0–T3 over world layers W0–W2
 ├── dev/                             THE BUILD ROADMAP (settled, ordered)
 │   ├── phase-0-foundation.md        ✅ DONE — pipeline, streaming, slice
 │   ├── phase-1-map-quality.md       ✅ DONE — painted paper map shipped
 │   ├── phase-2a-painting-revamp.md  ✅ M1-M5 SHIPPED 2026-07-16 — exit
-│   │                                  play-session pending
+│   │                                  session PLAYED 2026-07-17
 │   ├── phase-2b-convertible-space.md ✅ SLICE SHIPPED 2026-07-16 (Matanzas);
 │   │                                  MIGRATED to director/08 model
-│   │                                  2026-07-16/17 — play session pending
+│   │                                  2026-07-16/17; validated in M6 (2026-07-18)
 │   ├── phase-2-fun-loop.md          Prove the loop (areas design, trucks)
-│   ├── phase-2c-consequences.md     M0-M5: routing/wallet/flows SHIPPED
-│   │                                  2026-07-17; M4 fuel + M5 pops PENDING
+│   ├── phase-2c-consequences.md     ✅ M0-M5 ALL SHIPPED by 2026-07-18
+│   │                                  (routing/wallet/flows/fuel/pops)
 │   ├── phase-3-map-national.md      The map at national scale (T0 support)
-│   ├── phase-4-t0-island-works.md   CHECKPOINT T0 — the logistics game:
-│   │                                  rail, upkeep, plans v1, presentation,
-│   │                                  furniture. Exit: Steam-demo-shaped
-│   ├── phase-5-t1-face-the-world.md CHECKPOINT T1 — THE game: agent world,
-│   │                                  churn, politics, Special Period
-│   └── phase-6-t2-horizon.md        CHECKPOINT T2 — symmetric AI, conquest,
-│                                      great powers (save-the-USSR flagship)
+│   ├── phase-4-t0-island-works.md   CHECKPOINT T0 — M5.5-M15.9 SHIPPED
+│   │                                  (2026-07-18/19); M15.6 smoke/feel +
+│   │                                  M16 save/load + M17 menus PENDING
+│   ├── phase-5-t1-state-works.md    CHECKPOINT T1 — domestic State: internal
+│   │                                  economy/society/politics/reforms
+│   ├── phase-6-t2-face-the-world.md CHECKPOINT T2 — named exterior: agents,
+│   │                                  churn, pressure, Special Period
+│   └── phase-7-t3-world-plays-too.md CHECKPOINT T3 FINAL — symmetric AI,
+│                                      sim-LOD, conquest, great powers
 └── discussion/                      THE THINKING SPACE (nothing committed)
     ├── README.md                    How discussions work + template
     └── 2026-07-16-market-position.md Market/industry analysis of the idea
@@ -67,9 +68,13 @@ director/
 
 ## Guiding rule
 
-> **Every feature must serve the map-as-game-board pillar.** If a system can
-> be shallow and still feed the spatial loop, keep it shallow. When in doubt,
-> build the thing that makes the player look at the terrain and decide.
+> **Every feature must serve spatial governance through the
+> map-as-game-board.** Infrastructure and logistics are the highest-resolution
+> substrate and the player's main direct instrument. Economy, society and
+> politics must be causally deep enough to change the governing plan, but
+> remain aggregated wherever extra micro-detail creates no new territorial or
+> governing decision. When in doubt, build the smallest model that produces a
+> new choice on the map, a real winner and loser, or a persistent constraint.
 
 ## Related docs (outside this folder)
 

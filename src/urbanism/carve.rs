@@ -701,17 +701,11 @@ pub(crate) fn carve_claims_cell(
     }
     if kind == AreaKind::Economica {
         if let Some(e) = exploit {
-            // M9: mines & wells clip to their deposit's reach — the map
-            // says where a mina/pozo can exist, the polygon just asks.
-            if let Some(dk) = e.deposit_kind() {
-                let p = Vec2::new(X0 + (c as f32 + 0.5) * CELL, Z0 + (r as f32 + 0.5) * CELL);
-                if !deposits.in_reach(dk, p) {
-                    return false;
-                }
-            }
-            if let Some(s) = suit {
-                return s.score(c, r, e.score()) >= e.floor();
-            }
+            // A DECIDED área (expansion, wand) still clips to its exploit —
+            // the shared per-cell rule (score floor + deposit reach).
+            // M15.6: a fresh delimit-then-decide área has exploit None and
+            // carves on free land alone; the wall moved to develop/growth.
+            return exploit_cell_ok(suit, deposits, e, c, r);
         }
     }
     true
@@ -1132,6 +1126,13 @@ pub(crate) fn update_boundary_preview(
                     }
                     m
                 }
+                // M15.6 step 0: an undecided Económica projects its SIZE;
+                // the profit numbers arrive with the menu choice (Elegir).
+                (AreaKind::Economica, None) => format!(
+                    "Proyectado: {} celdas ({:.0} km2) — al cerrar, Elegir abre el menu de usos con lo que este suelo acepta",
+                    n,
+                    n as f32 * CELL * CELL
+                ),
                 (AreaKind::Urbana, _) => format!(
                     "Proyectado: {} celdas — casas para {:.0} (desarrollo {}; se llenan con migracion)",
                     n,
@@ -1144,7 +1145,6 @@ pub(crate) fn update_boundary_preview(
                     dev_s,
                     crate::economy::PORT_CAP_BASE
                 ),
-                _ => String::new(),
             };
             if !msg.is_empty() {
                 status.0 = msg; // live pricing, no terminal spam (M1 pattern)

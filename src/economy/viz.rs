@@ -49,6 +49,8 @@ pub(crate) fn draw_trucks(
                 Color::srgb(er * 0.35 + 0.62, eg * 0.35 + 0.62, eb * 0.35 + 0.62)
             }
             Cargo::Workers => Color::srgb(0.72, 0.82, 0.95),
+            // M15.5: construction hauls read ochre — a different traffic.
+            Cargo::Materials(_) => Color::srgb(0.92, 0.68, 0.36),
         };
         let n = ((route.tons / TONS_PER_TRUCK).ceil() as usize).clamp(1, 24);
         for k in 0..n {
@@ -87,6 +89,9 @@ pub struct Overlays {
     pub load: bool,
     /// M15 "Estado": wear ticks yellow→red, broken cells dark X.
     pub estado: bool,
+    /// M15.5 "Obras": construction-site hatch, dim→warm with progress.
+    /// Default ON — building is the new core loop, show it unprompted.
+    pub obras: bool,
 }
 
 impl Default for Overlays {
@@ -96,6 +101,7 @@ impl Default for Overlays {
             flows: false,
             load: false,
             estado: false,
+            obras: true,
         }
     }
 }
@@ -150,6 +156,7 @@ pub(crate) fn draw_flows(
                 Color::srgba(er * 0.5 + 0.45, eg * 0.5 + 0.45, eb * 0.5 + 0.45, 0.75)
             }
             Cargo::Workers => Color::srgba(0.55, 0.72, 0.95, 0.55),
+            Cargo::Materials(_) => Color::srgba(0.92, 0.68, 0.36, 0.7),
         };
         for w in rt.pts.windows(2) {
             let a = Vec3::new(w[0].x, terrain_height_at(&grid, w[0].x, w[0].y) + 0.12, w[0].y);

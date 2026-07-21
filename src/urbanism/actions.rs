@@ -34,11 +34,12 @@ pub(crate) fn ui_buttons(
         ResMut<crate::plans::PlanDraft>,
         ResMut<crate::plans::ShowStats>,
         Res<crate::economy::FlowState>,
+        ResMut<crate::market::ShowMarket>,
     ),
 ) {
     let (mut treasury, mut overlays, mut upgrades, mut maint) = econ;
     let (mut food_policy, mut techst, mut ticker, clock) = natl;
-    let (mut plans, mut draft, mut show_stats, flowres) = plansets;
+    let (mut plans, mut draft, mut show_stats, flowres, mut show_market) = plansets;
     for (interaction, ui_tool) in &interactions {
         if *interaction != Interaction::Pressed {
             continue;
@@ -117,39 +118,27 @@ pub(crate) fn ui_buttons(
                     pending.pts.clear();
                 }
                 tool.0 = Tool::Area;
-                let msg = if *kind == AreaKind::Puerto {
-                    let n = suit.as_ref().map(|s| s.anchors.len()).unwrap_or(0);
-                    format!(
-                        "Nuevo puerto: {} — dibuja su limite DENTRO de una bahía que BRILLA ({} disponibles); crece como las demás",
-                        areas.list[idx].name, n
-                    )
-                } else {
-                    format!(
+                let msg = match kind {
+                    AreaKind::Puerto => {
+                        let n = suit.as_ref().map(|s| s.anchors.len()).unwrap_or(0);
+                        format!(
+                            "Nuevo puerto: {} — dibuja su limite DENTRO de una bahía que BRILLA ({} disponibles); crece como las demás",
+                            areas.list[idx].name, n
+                        )
+                    }
+                    // M15.6 step 0: delimit-then-decide — the exploit choice
+                    // moved to the select panel, informed by the área's own
+                    // cell data (Guia Pin inspects the map before carving).
+                    AreaKind::Economica => format!(
+                        "Nueva economica: {} — delimita en tierra libre; al Elegirla decides que extrae o fabrica (Guia = inspeccion previa)",
+                        areas.list[idx].name
+                    ),
+                    AreaKind::Urbana => format!(
                         "Nueva area: {} — dibuja su limite (clic vertices, cerrar en el 1o)",
                         areas.list[idx].name
-                    )
+                    ),
                 };
                 say(&mut status, msg);
-            }
-            UiTool::NewEconomica(e) => {
-                // Exploit-first (M0.5): the area is born knowing WHAT it
-                // exploits; its acceptance glow lights and carving clips to
-                // qualifying cells — overshoot impossible.
-                let idx = areas.create(AreaKind::Economica);
-                areas.list[idx].exploit = Some(*e);
-                areas.list[idx].color = e.color();
-                areas.list[idx].name = format!("{} ({})", areas.list[idx].name, e.label());
-                if tool.0 != Tool::Area {
-                    pending.pts.clear();
-                }
-                tool.0 = Tool::Area;
-                say(
-                    &mut status,
-                    format!(
-                        "Nueva economica de {}: el brillo marca lo que acepta; el limite se recorta solo (V = varita)",
-                        e.label()
-                    ),
-                );
             }
             UiTool::Brush(size) => {
                 brush.0 = *size;
@@ -257,6 +246,17 @@ pub(crate) fn ui_buttons(
                     ),
                 );
             }
+            UiTool::MarketToggle => {
+                show_market.0 = !show_market.0;
+                say(
+                    &mut status,
+                    if show_market.0 {
+                        "Mercado: ON — precios, cupos, canales y ordenes de importacion del dia"
+                    } else {
+                        "Mercado: OFF"
+                    },
+                );
+            }
             UiTool::StatsToggle => {
                 show_stats.0 = !show_stats.0;
                 say(
@@ -323,6 +323,17 @@ pub(crate) fn ui_buttons(
                         "Estado: ON — marcas amarillo->rojo = desgaste; X oscura = via ROTA"
                     } else {
                         "Estado: OFF"
+                    },
+                );
+            }
+            UiTool::ObrasToggle => {
+                overlays.obras = !overlays.obras;
+                say(
+                    &mut status,
+                    if overlays.obras {
+                        "Obras: ON — marcas ocre = celdas en construccion (gris = sin materiales)"
+                    } else {
+                        "Obras: OFF"
                     },
                 );
             }
@@ -418,6 +429,28 @@ pub(crate) fn ui_buttons(
                     }
                 }
             }
+            UiTool::AdminReinforce(on) => match partitions.active {
+                None => say(
+                    &mut status,
+                    "Elige una particion primero (Alt+clic con la herramienta Particion)",
+                ),
+                Some(p) => {
+                    partitions.list[p].reinforced = *on;
+                    let name = partitions.list[p].name.clone();
+                    say(
+                        &mut status,
+                        if *on {
+                            format!(
+                                "{}: oficina REFORZADA (+{}/dia) — absorbe casi toda la penalizacion por mezcla de tipo",
+                                name,
+                                crate::economy::fmt_money(crate::economy::REINFORCE_COST_DAY)
+                            )
+                        } else {
+                            format!("{}: oficina Base — paga solo lo que su tipo administra bien", name)
+                        },
+                    );
+                }
+            },
             UiTool::NewPartition => {
                 let n = partitions.list.len() + 1;
                 let idx = partitions
@@ -514,19 +547,18 @@ pub(crate) fn develop_area(
     // best). Cantera additionally requires a real deposit anchor inside.
     let mut qualified = 0usize;
     let mut best: Option<(usize, f32)> = None;
-    if let Some(s) = suit {
-        for &i in &cells {
-            let sc = s.score(i % grid.cols, i / grid.cols, e.score());
-            if sc >= e.floor() {
-                qualified += 1;
-                if best.map_or(true, |(_, b)| sc > b) {
-                    best = Some((i, sc));
-                }
-            }
+    for &i in &cells {
+        let (c, r) = (i % grid.cols, i / grid.cols);
+        // M15.6: ONE per-cell rule (score floor + deposit reach) — the
+        // deposit wall moved here from carve time (delimit-then-decide).
+        if !exploit_cell_ok(suit, deposits, e, c, r) {
+            continue;
         }
-    } else {
-        qualified = cells.len();
-        best = cells.first().map(|&i| (i, 1.0));
+        let sc = suit.map(|s| s.score(c, r, e.score())).unwrap_or(1.0);
+        qualified += 1;
+        if best.map_or(true, |(_, b)| sc > b) {
+            best = Some((i, sc));
+        }
     }
     if let Some(dk) = e.deposit_kind() {
         // M9: mines/wells need a matching deposit within reach of the
@@ -555,6 +587,46 @@ pub(crate) fn develop_area(
                 e.label(),
                 e.floor() * 100.0,
                 e.label()
+            ),
+        );
+        return;
+    }
+    // M15.6 step 0: SWITCHING a decided área is the reallocation verb (the
+    // quota wall's missing answer — cupo LLENO now has a click response).
+    // Development survives only where the NEW exploit qualifies; the rest
+    // reverts to undeveloped footprint (with obras live, regrowing it costs
+    // materials again — natural retooling friction). The switch itself is
+    // free in v1; the retooling-cost question is a ledger deposit.
+    let old = areas.list[idx].exploit.filter(|o| *o != e);
+    if let Some(old_e) = old {
+        let (mut kept, mut reverted) = (0usize, 0usize);
+        for &i in &cells {
+            if !grid.developed[i] {
+                continue;
+            }
+            let ok = exploit_cell_ok(suit, deposits, e, i % grid.cols, i / grid.cols);
+            if ok {
+                kept += 1;
+            } else {
+                grid.developed[i] = false;
+                reverted += 1;
+            }
+        }
+        let a = &mut areas.list[idx];
+        a.exploit = Some(e);
+        a.color = e.color();
+        grid.dirty = true;
+        say(
+            status,
+            format!(
+                "{} reconvertida: {} -> {} — {} celdas siguen desarrolladas, {} vuelven a solar ({}/{} aptas; creceran de nuevo)",
+                name,
+                old_e.label(),
+                e.label(),
+                kept,
+                reverted,
+                qualified,
+                cells.len()
             ),
         );
         return;
@@ -607,6 +679,8 @@ pub(crate) fn ui_highlight(
     maint_res: Res<crate::economy::Maintenance>,
     draft_res: Res<crate::plans::PlanDraft>,
     show_stats_res: Res<crate::plans::ShowStats>,
+    show_market_res: Res<crate::market::ShowMarket>,
+    menu: Res<ExploitMenu>,
     mut hover: ResMut<HoverExploit>,
     mut buttons: Query<(&UiTool, &Interaction, &mut BackgroundColor), With<Button>>,
 ) {
@@ -623,7 +697,7 @@ pub(crate) fn ui_highlight(
     for (ui_tool, interaction, mut bg) in &mut buttons {
         let (base, active) = match ui_tool {
             UiTool::Tool(t) => (BTN_BG, tool.0 == *t),
-            UiTool::NewArea(_) | UiTool::NewEconomica(_) => (BTN_BG_NEWAREA, false),
+            UiTool::NewArea(_) => (BTN_BG_NEWAREA, false),
             // Lit while the Area tool is armed (that IS expand mode when the
             // target already exists).
             UiTool::Expand => (BTN_BG_NEWAREA, tool.0 == Tool::Area),
@@ -631,7 +705,19 @@ pub(crate) fn ui_highlight(
             UiTool::Brush(size) => (BTN_BG, brush.0 == *size),
             UiTool::Wand => (BTN_BG, pending.wand),
             UiTool::SnapToggle => (BTN_BG, snap.0),
-            UiTool::Stamp(_) | UiTool::Convert(_) | UiTool::DoExploit(_) => (BTN_BG, false),
+            UiTool::Stamp(_) | UiTool::Convert(_) => (BTN_BG, false),
+            // M15.6 step 0: the Extraer/Manufactura menu grays out options
+            // with nothing to offer on the selected área (0 qualifying
+            // cells — bad soil or deposit out of reach). update_panel keeps
+            // the ExploitMenu viability in sync with the selection.
+            UiTool::DoExploit(e) => (
+                if menu.area.is_some() && menu.cells[menu_idx(*e)] == 0 {
+                    BTN_BG_DISABLED
+                } else {
+                    BTN_BG
+                },
+                false,
+            ),
             UiTool::NewPartition => (BTN_BG_NEWDIV, false),
             UiTool::Guide(m) => (BTN_BG, *m == *guide_mode),
             UiTool::CongestionToggle => (BTN_BG, overlays.congestion),
@@ -644,8 +730,16 @@ pub(crate) fn ui_highlight(
                     .active
                     .is_some_and(|p| partitions_res.list[p].kind == *k),
             ),
+            UiTool::AdminReinforce(on) => (
+                BTN_BG,
+                partitions_res
+                    .active
+                    .is_some_and(|p| partitions_res.list[p].reinforced == *on),
+            ),
             UiTool::EstadoToggle => (BTN_BG, overlays.estado),
+            UiTool::ObrasToggle => (BTN_BG, overlays.obras),
             UiTool::StatsToggle => (BTN_BG, show_stats_res.0),
+            UiTool::MarketToggle => (BTN_BG, show_market_res.0),
             UiTool::PlanMetricSet(m) => (BTN_BG, draft_res.metric == *m),
             UiTool::PlanMultSet(k) => (
                 BTN_BG,

@@ -63,5 +63,8 @@ pub struct Population {
     /// The countryside reservoir — migration source (rural exodus) and
     /// overflow sink (the unemployed drift back).
     pub rural: f64,
+    /// M15.8: today's migration into cities (Datos panel — the [POB]
+    /// terminal line made visible).
+    pub migrants_today: f32,
     pub(crate) last_mig_logged: f32,
 }

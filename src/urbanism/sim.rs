@@ -77,6 +77,8 @@ pub(crate) fn tick_sim(
     flow: Res<crate::economy::FlowState>,
     pop: Res<crate::economy::Population>,
     partitions: Res<Partitions>,
+    deposits: Res<Deposits>,
+    mut obras: ResMut<crate::economy::Obras>,
     mut comp_buf: Local<Vec<u32>>,
 ) {
     if !grid.ready || clock.paused {
@@ -261,6 +263,11 @@ pub(crate) fn tick_sim(
                 }
                 continue;
             }
+            // M15.5: a cell already en obra is spoken for — don't re-queue it
+            // (the growth "front" advances only as sites complete).
+            if obras.sites.contains_key(&(i as u32)) {
+                continue;
+            }
             let def = &areas.list[ai];
             let cell_score = match def.kind {
                 // Urbana AND Puerto grow on buildable land (a port is the LAND
@@ -271,14 +278,15 @@ pub(crate) fn tick_sim(
                     .unwrap_or(0.5),
                 AreaKind::Economica => {
                     let Some(e) = def.exploit else { continue };
-                    let sc = suit
-                        .as_ref()
-                        .map(|s| s.score(c, r, e.score()))
-                        .unwrap_or(1.0);
-                    if sc < e.floor() {
+                    // M15.6: the ONE per-cell rule (score floor + deposit
+                    // reach) — carving no longer clips to the exploit
+                    // (delimit-then-decide), so growth holds the wall.
+                    if !exploit_cell_ok(suit.as_deref(), &deposits, e, c, r) {
                         continue; // this cell never grows this exploit
                     }
-                    sc
+                    suit.as_ref()
+                        .map(|s| s.score(c, r, e.score()))
+                        .unwrap_or(1.0)
                 }
             };
             if !def.connected {
@@ -355,13 +363,21 @@ pub(crate) fn tick_sim(
                 continue;
             }
             treasury.0 -= cost;
-            grid.developed[j] = true;
+            // M15.5: the capital commits now (as before), but the cell no
+            // longer develops for free — it becomes an obra that materials
+            // must build (the "1 celda/dia" driver dies). Instant mode
+            // (PPV_BUILD=instant) develops it here, preserving the harness.
+            obras.queue_dev(&mut grid, j);
             grew += 1;
         }
     }
     if grew > 0 {
         grid.dirty = true;
-        println!("[URBAN] Crecimiento: +{} celda(s) desarrollada(s)", grew);
+        if obras.instant {
+            println!("[URBAN] Crecimiento: +{} celda(s) desarrollada(s)", grew);
+        } else {
+            println!("[URBAN] Obras: +{} celda(s) en construccion", grew);
+        }
     }
     if broke > 0 {
         println!(

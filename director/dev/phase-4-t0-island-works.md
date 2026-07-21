@@ -1,8 +1,11 @@
 # Phase 4 — Checkpoint T0: "The Island Works"
 
 (Rescoped 2026-07-17 from the old `phase-4-game.md` per
-[../09-tier-checkpoints.md](../09-tier-checkpoints.md) — its Tier-1
-content moved to [phase-5-t1-face-the-world.md](phase-5-t1-face-the-world.md).)
+[../09-tier-checkpoints.md](../09-tier-checkpoints.md); frozen as the
+foundation by the 2026-07-19 four-checkpoint ruling. Domestic deepening now
+starts in [phase-5-t1-state-works.md](phase-5-t1-state-works.md); named
+foreign agency begins in
+[phase-6-t2-face-the-world.md](phase-6-t2-face-the-world.md).)
 
 **The first shippable game:** Cuba, world-as-market, pure domestic
 builder-logistics. Everything here assumes phase 2c is done (M4 fuel,
@@ -141,21 +144,248 @@ block the next milestone. The ledger is spent all at once in M15.5.
   no file over ~1.5k lines, behavior identical, CLAUDE.md §2 code map
   updated. The newer modules (routing/market/tech/plans/suitability)
   are already right-sized — leave them.
-- **M15.5 — The balance pass:** spend the accumulated balance ledger in
-  one sitting, with the B2 spreadsheet as the tuning table — after the
-  last system (M15), before furniture. Balance once at the right moment
-  instead of twelve times at wrong ones. Includes ruling on the flagged
-  DEBT question (fixed bills while broke accumulate consequence-free —
-  interest/limits or accept). Done when: a full playthrough's economy
-  feels neither trivial nor punitive and the ledger is empty.
+- **M15.5 — Obras: construcción como flujo ✅ SHIPPED 2026-07-18**
+  (`src/economy/obras.rs` + flows/clock/sim/roads/panels edits; done-when
+  verified headless — a road obra builds cell-by-cell from a real Cantera
+  flow with dated OBRA TERMINADA ticker events, dev obras starve without
+  tablones as OBRAS SIN MATERIALES, PPV_BUILD=instant keeps the harness
+  byte-parity. v1 deviations from the sketch, all noted for M15.6: an
+  en-obra WAY is connective-but-cost/cap-gated until paved rather than
+  fully non-functional [full connectivity-gating is a v2 candidate; the DEV
+  brake is full]; materials are DOMESTIC-only [dock imports = the
+  bootstrap mitigation, deferred to M15.6 if the feel session shows
+  deadlocks]; single break-ground SEEDS stay instant [only growth-fill +
+  ways become obras]. B5 material consts are first-guess deposits.)
+  (ruled 2026-07-18, Toni:
+  "(c) desde el inicio" — full argument + the B5 spatial/temporal
+  contract in
+  [../discussion/2026-07-18-construction-scale-contract.md](../discussion/2026-07-18-construction-scale-contract.md)):
+  building stops being instant — committed road/rail strokes and
+  development cells enter an **en-obra** state and become material-demand
+  nodes on the existing flow lattice (exactly the M9 mill-input
+  machinery: per-input Dijkstra, closest source first, consuming lattice
+  capacity — construction traffic congests the network deliberately).
+  Materials: áridos (cantera) + tablones — the two export-only goods
+  gain their internal consumer; progress ∝ delivered; money charges as
+  today; shortfalls import through dock throughput + standing orders
+  (degrade-never-zero). The magic "1 celda/día/área" growth rate DIES —
+  organic growth cells queue as obras too, so land-transformation speed
+  becomes endogenous (your own logistics), answering "llenar el mapa en
+  muy poco tiempo" at every wealth level. Politics stays free/instant
+  (carving is política, not concrete). NO vehicle/brigade entities, no
+  per-site verbs beyond cancel (the W&R-micromanagement mitigation).
+  B5 anchors (first-guess → ledger): road ≈ 160 t áridos/km, rail ≈ 2×
+  + tablones, dev cell ≈ 50 t (35+15); **pacing anchor: municipio
+  transform ≈ 1–2 game years, 50 km road ≈ 6–12 months on healthy
+  supply.** Legibility (buttons rule): "Obras" overlay in Capas, site
+  hatch, panel lines (llegado/required, t/día, SIN MATERIALES vs SIN
+  RUTA), ticker OBRA TERMINADA / OBRAS SIN MATERIALES, chip count.
+  `PPV_BUILD=instant` preserves the headless harness. Done when: a
+  stroke and a development visibly build over game-time from a real
+  cantera/aserradero flow, starve without materials, and finish with a
+  dated ticker event; harness green under PPV_BUILD=instant.
+- **M15.6 — The balance pass** (execution plan 2026-07-18, from the 11
+  ledger entries + the obras deposits; agent runs the measurements, Toni
+  rules and plays; renumbered from M15.5 when obras landed in front):
+  0. **Económica delimit-then-decide rework ✅ SHIPPED 2026-07-18**
+     (ruled 2026-07-18, reverses M0.5 #5 — argument in
+     [../discussion/2026-07-18-economica-delimit-then-decide.md](../discussion/2026-07-18-economica-delimit-then-decide.md)):
+     ONE "+ Economica" button, carve gates on land/free-land only; the
+     select panel opens the choice — **Extraer** (8 exploits) /
+     **Manufactura** (3 mills), each showing qualifying cells +
+     projected t/día from the área's cell data (`ExploitMenu`, cached
+     per selection), zero-viability options grayed out, hover = glow
+     preview. Switching allowed (the reallocation verb): development
+     survives only where the new exploit qualifies (verified headless —
+     Cana↔Cultivos round-trip probe in PPV_DEMO); switch cost free in
+     v1 → ledger. The per-cell deposit wall MOVED from carve time to ONE
+     shared rule (`exploit_cell_ok`: score floor + deposit reach) used
+     by develop, growth, switch-survival and the menu — carving no
+     longer knows the exploit. Wand keys off the área's exploit or the
+     Guia Pin. `UiTool::NewEconomica` deleted.
+  1. **Rule DEBT ✅ RULED + SHIPPED 2026-07-18 — Toni chose (b)
+     debt-lite:** interest on negative balance (10%/yr daily) + an
+     AUSTERIDAD state past −$250k (hysteresis exit −$50k): edu and
+     maintenance auto-cut to zero-spend behavior, labor morale ×0.85,
+     dated ticker transitions, chip shows AUSTERIDAD + the interest
+     line. Numbers first-guess → ledger. Verified headless:
+     PPV_MONEY=1000 fires dated AUSTERIDAD at day ~50; default start
+     never triggers it. Full lender-politics stays T1.
+  2. **Headless calibration sweep ✅ DONE 2026-07-18** (agent; PROPOSAL
+     TABLE — current → proposed → why — appended to
+     [balance-ledger.md](balance-ledger.md), nothing applied): obras
+     pacing lands INSIDE the B5 bands (50 km road ≈ 6.5–9 mo, municipio
+     ≈ 13 mo on a 40 t/d cantera); runway = dip to −$42k then
+     materials-throttled growth at caja ~$0; Biotec gate reachable by
+     ~1965 (the "2 decades" ledger note was a miscalc); the ONE number
+     that must move at step 5 is the Cantera ratio (300 → ~60).
+     **Falsifier hit, fixed in-milestone per the contract's own
+     mitigation:** domestic-only obras DEADLOCKED the default start
+     (dev cells need tablones → aserradero → madera field → tablones,
+     circular; venta flatlined $399/d) — obras material IMPORTS through
+     dock throughput + M7 channels shipped (Cantera bloc 150/gray 50,
+     Tablones 80/25 t/d; nearly-done sites fill first; "bread before
+     bricks": no material imports while the treasury is in the red).
+     Verified: venta ramps $399 → $13k/d, queue drains, ration recovers.
+  2b. ~~The fiscal circle~~ **SUPERSEDED same day → M15.7** (Toni
+     promoted it to its own milestone and reframed the fiscal side:
+     taxes as a real tax-system SEED, not just recapture — see M15.7
+     below and the discussion doc).
+  3. **Smoke session FIRST** (ruled 2026-07-18, split from the feel
+     session — construction-scale-contract doc, open thread closed):
+     ~30 min mechanical pass clicking every never-live-verified
+     interaction ONCE (rail stroke by hand, plan buttons, tech adopts,
+     Tipo/Comida/Foco rows, Ampliar muelle, overlay toggles
+     Flujos/Carga/Estado/Datos, time-chip buttons, hand-placed mill,
+     G-adopt, plus M15.5's new Obras overlay/panel). No judging, just
+     works/broken; bugs → fix NOW, then move on. Keeps the feel data
+     clean — a broken button mid-feel turns tuning into debugging.
+  4. **Feel session** (Toni, live, on verified UI): early-game
+     tightness (#2), focus teeth (#7 — does the niche bet FEEL like a
+     bet?), admin drag legibility (#4), food ration texture (#3), wear
+     pacing dread (#10), obras pacing vs the B5 anchor (does building
+     feel like governing, not waiting?).
+  5. **Apply + lock:** tune in one sitting against the proposal table,
+     re-run the harness, empty the ledger, update tools/11 so the
+     spreadsheet stays the source of truth.
+  Done when: a full playthrough's economy feels neither trivial nor
+  punitive, the debt ruling is recorded, and the ledger is empty.
+- **M15.7 — Producción heredada + semilla fiscal ✅ SHIPPED 2026-07-19**
+  (ruled 2026-07-18, Toni — supersedes M15.6 step 2b; argument + refinement in
+  [../discussion/2026-07-18-fiscal-circle-born-working-start.md](../discussion/2026-07-18-fiscal-circle-born-working-start.md);
+  OVERRULES sweep row #1's "bootstrap story" KEEP. **Numbered after
+  M15.6 but LANDS BEFORE its steps 3–5** — the smoke/feel sessions
+  judge the post-15.7 baseline; re-measure sweep rows #1/#10 after):
+  1. **The start state births production exactly like it births
+     everything else** (Toni: "iniciar con zonas economicas como mismo
+     se inicia con lo demas"): tools/10 + startstate.rs birth ~40%
+     (first-guess → ledger) of campo area as developed Caña Económicas
+     around 3–6 Central mills at plausible cane-belt spots (real
+     Matanzas centrales as placement hints), born decided and BUILT (no
+     obras), wired to the OSM network so flows solve on day 1. Target:
+     day-1 net ≈ modest breakeven — a running-but-inefficient planned
+     economy the player improves. The burn-only start stopped being
+     viable when obras made the production ramp cost months.
+  2. **Foundations of a TAX system** (Cuba is the test country, not the
+     design ceiling — the system must generalize to countries with real
+     taxation): named revenue STREAMS of the form rate × base. v1
+     stream: **Servicios (agua/electricidad)** — abstract utilities
+     tariff per housed pop (first-guess $0.05/pop/día → ledger; must
+     stay small: it taxes abstract income, only worksite wages are
+     modeled). Venta remains the OTHER revenue form — the state-
+     ownership return. Architectural principle recorded now:
+     **fiscal revenue = f(ownership)** — state property yields surplus,
+     private property yields taxes; an ownership axis on areas is the
+     T1+ hook (private economy in other countries / reforms), T0
+     hardcodes state-owns-all. Chip ledger line "impuestos/tarifas";
+     ticker on stream changes. Future: utilities become real networks
+     on the map; B3 painted reform makes rates a policy surface.
+  - **SHIPPED 2026-07-19:** (i) `startstate::birth_production` — once the
+    suitability layer exists, ~40% of campo land (BORN_CANA_SHARE) is born
+    as developed Caña Económicas around 5 Central mills snapped to real
+    Matanzas cane-belt spots (Australia/Tinguaro/España Republicana/Smith
+    Comas/Santa Amalia), decided+built, day-1 flows. Measured: venta
+    $92→240k/d, grows to +$6.68M by day 900 (the old start invoiced $0).
+    Opts out under PPV_ECON_TEST (the cut harness needs a small island).
+    (ii) `Fiscal` resource (treasury.rs): the Servicios stream =
+    SERVICIOS_RATE $0.05 × housed pops (~$10k/d), collected with income;
+    "tarifas" line on the chip Gastos ledger + LEDGER probe. Principle
+    `fiscal revenue = f(ownership)` recorded — venta stays the state-
+    ownership return, T1 adds an ownership axis + private-property taxes.
+    Re-measure of sweep rows #1/#10 deposited (early dip -$359k then
+    viable; empleo ~9% = the "inefficient planned economy" texture).
+- **M15.8 — Legibilidad II ✅ SHIPPED 2026-07-19** (ruled 2026-07-18, Toni: "hay muchos datos
+  que no son visibles o difíciles, y es precisamente lo que un juego de
+  este estilo menos necesita" — argument in
+  [../discussion/2026-07-18-political-layers-burocracia.md](../discussion/2026-07-18-political-layers-burocracia.md);
+  lands BEFORE M15.6 steps 3–5 so the sessions judge with the new
+  eyes): the second legibility pack — M8 was the first, and everything
+  shipped since (M9→M15.7) accumulated invisible data. Start with an
+  AUDIT (every number the sim tracks → where is it visible?), then
+  surface the gaps. Known candidates: **political rollup ledgers**
+  (partición/división panels show their cuenta — income, wages,
+  employment, areas contained; the 08 data model displayed at last),
+  **a WorldMarket panel** (prices, caps, channels, active events — the
+  spreadsheet the player plays against has no UI), **obras queue
+  overview** (national list beyond the chip count), **import orders
+  panel** (fuel/food/materials standing orders + what executed today),
+  **per-good production/export table** (beyond aggregate chip lines),
+  **population/migration breakdown** (rural reservoir, flows — today
+  terminal-only [POB] lines). Buttons rule applies: every new view is
+  a visible button. Done when: the audit list is empty or explicitly
+  deferred, and a feel session never needs the terminal to answer
+  "¿qué está pasando?".
+  - **SHIPPED 2026-07-19:** a "Mercado" panel (per-good table — price with
+    event mark, sold/cap, national production, import channels — plus the
+    day's fuel/food/materials orders); Datos panel grew an OBRAS block
+    (sites by kind + material shortfall) and a POBLACION block (city/rural
+    split + migrants/day, the [POB] terminal lines on screen); and the
+    political panel now shows the director/08 ROLLUP LEDGER — a partition's
+    (or, with the Division tool, a division's) cuenta: areas contained,
+    pop/homes, empleo+wages, produce/exporta. Every área now homes to a
+    division (loaded ones → dominant division) so the rollup is complete.
+- **M15.9 — Burocracia v1 ✅ SHIPPED 2026-07-19** (RULED 2026-07-18, Toni: "burocracia debe
+  ir ahora porque sino partitions no tendrían sentido hasta T1" —
+  argument in
+  [../discussion/2026-07-18-political-layers-burocracia.md](../discussion/2026-07-18-political-layers-burocracia.md);
+  before M16 so the political data model exists before the save format
+  ships): the political layers earn their mechanics through existing
+  levers (settled #8).
+  - **División = institution:** fixed cost per división with developed
+    content ($/día each, first-guess → ledger; empty divisions bill
+    nominal so the 15 inactive provinces don't drown the demo scale).
+    Makes tiny-división-La-Habana a priced choice, and answers the
+    copy-paste objection: different cost CURVE, not different size.
+  - **Partición = office:** ADMIN_PER_CELL flat drag replaced by
+    content-scaled cost — grows with developed cells + areas inside,
+    multiplied by KIND MISMATCH: partition kind is the specialization
+    contract (Campo administers rural cheap, chokes on urban dev;
+    Metro/Urbano inverse; Puerto-heavy content wants Urbano; mills
+    count as industry). Effects: admin $ + output penalty (both levers
+    exist since M10/M11). Small fixed cost per partición too (the
+    anti-confetti counterweight).
+  - **Three-way response under scarcity:** subdivide (new fixed cost) /
+    invest ("Admin: Base/Reforzada" row on the partition panel, M11's
+    Tipo-buttons pattern) / tolerate (penalties, degrade-never-zero).
+  - **Legibility rides M15.8's panels:** carga administrativa +
+    efficiency % + why-line ("mezcla: 40% urbano en partición Campo →
+    ×1.8") on the partition rollup panel; ticker on efficiency-band
+    transitions.
+  - **División-scoped policies ("pequeño país") = T1**, with AI-governor
+    delegation riding M13 plan machinery as mandates — without a
+    governor to delegate to, per-división policies are the micromanage
+    weight Toni flagged. Recorded, not built.
+  - Done when: an over-mixed partition visibly penalizes, each of the
+    three responses measurably works (headless probe), and the
+    partition panel explains WHY in one line.
+  - **SHIPPED 2026-07-19:** `partition_admin` (treasury.rs) is THE pricing
+    function (solver + panel + probe share it): office = fixed
+    OFFICE_PART_DAY + Σ cells × ADMIN_PER_CELL × kind.mismatch(class) ×
+    admin_mult; institution = GOV_DIV_DAY per division with content, empty
+    ones nominal. `PartitionKind::mismatch(ContentClass)` is the
+    specialization contract (Campo cheap on agro/×2.0 on urban, Metro the
+    inverse…); effective mismatch ≥ OUTPUT_MISMATCH_AT ×1.5 also cuts cell
+    output ×0.85. Three-way response: subdivide (repaint kind), INVEST
+    ("Admin: Base/Reforzada" row → `reinforced`, +$60/d absorbing 60% of
+    the penalty), tolerate (degrade). Panel why-line ("mezcla: X% urbano en
+    particion Campo → mas admin y −15% produccion") + ticker on the
+    overloaded-count edge. Probe verified all three move the number
+    (tolera $84/×2.0, reforzada $120/×1.4, subdivide→Metro $32/×0.7).
+    División-scoped policies + AI-governor delegation remain T1.
 - **M16 — Save/load** (rescoped 2026-07-18 — the one heavy furniture
   item, alone on purpose): serialize the whole sim — grid layers (10M
   cells × several u8/u16 layers → compress; render images REGENERATE
   from data, don't save them), areas/partitions/divisions, road/rail
   strokes, economy+market+tech+plans+wear state, calendar. **Save
   format carries a version field from day one** (T0 ships saves that
-  must survive patches). Autosave on interval. Done when: quit at year
-  1975 mid-crisis, relaunch, continue, nothing lost.
+  must survive patches). Before freezing the schema, reserve/version the
+  forward contracts from director/09: `CountryId`; separate owner/operator/
+  allocation axes; stable IDs for actors/policies/goods/territories; typed
+  fiscal and trade-flow records; a stable anonymous-exterior interface; and
+  serializable actions usable later by UI/scripts/AI. **Hooks only**—do not
+  implement T1/T2/T3 systems inside M16. Autosave on interval. Done when:
+  quit at year 1975 mid-crisis, relaunch, continue, nothing lost, and the
+  schema can add later-country data without redefining existing records.
 - **M17 — Menus + stability:** main menu (Continuar/Nueva/Cargar/
   Opciones/Salir), settings (video/audio/keybind display), pause menu,
   confirm-quit, minimal new-game flow, stability/performance pass + the
@@ -193,7 +423,7 @@ block the next milestone. The ledger is spent all at once in M15.5.
      shifts, embargo on/off, the Soviet sugar-subsidy distortion that
      ENDS in 1991). The tech timeline (inventory §H) plugs into this
      same spine later.
-  6. **Channels are proto-partners:** at T1 bloc/gray become agents
+  6. **Channels are proto-partners:** at T2/W1 bloc/gray become agents
      behind the same table interface (settled swappable-world-layer).
   - T0-extended note: a **petróleo** exploit (Varadero heavy crude is
     real) partially offsetting imports — import dependence as a map
@@ -216,4 +446,4 @@ A stranger downloads it, starts Cuba, plays 2–3 hours of
 builder-logistics against the world market, authors a plan, saves,
 returns. **A Steam-demo-shaped object.**
 
-Next: [phase-5-t1-face-the-world.md](phase-5-t1-face-the-world.md)
+Next: [phase-5-t1-state-works.md](phase-5-t1-state-works.md)

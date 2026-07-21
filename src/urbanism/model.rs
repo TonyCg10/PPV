@@ -116,6 +116,47 @@ impl PartitionKind {
         }
     }
 
+    /// M15.9: the SPECIALIZATION CONTRACT — admin-cost multiplier for a
+    /// content class administered by this kind. Matching content is cheap,
+    /// mismatch piles cost (and past OUTPUT_MISMATCH_AT, an output
+    /// penalty). The kind stops being a label: Campo administers fields,
+    /// chokes on a city; Metro the inverse. Numbers first-guess → ledger.
+    pub fn mismatch(self, class: ContentClass) -> f32 {
+        use ContentClass::*;
+        match self {
+            PartitionKind::Campo => match class {
+                Agro => 0.7,
+                Industry => 1.4,
+                Port => 1.6,
+                Urban => 2.0,
+            },
+            PartitionKind::Municipio => 1.0, // the generalist office
+            PartitionKind::Urbano => match class {
+                Urban => 0.8,
+                Industry | Port => 1.0,
+                Agro => 1.5,
+            },
+            PartitionKind::Metro => match class {
+                Urban => 0.7,
+                Industry | Port => 0.9,
+                Agro => 1.8,
+            },
+            PartitionKind::Periferico => match class {
+                Urban => 0.9,
+                Agro | Industry => 1.0,
+                Port => 1.1,
+            },
+            PartitionKind::Especial => match class {
+                Industry => 0.8,
+                _ => 1.0,
+            },
+            // Bases aren't administrators; anything inside runs dearer.
+            PartitionKind::Militar => 1.2,
+            // Autonoma's edge is the admin_mult discount, not the contract.
+            PartitionKind::Autonoma => 1.0,
+        }
+    }
+
     /// One-line modifier summary for the panel.
     pub fn mods_label(self) -> &'static str {
         match self {
@@ -139,13 +180,44 @@ pub(crate) fn cell_partition_kind(
         .map(|d| d.kind)
 }
 
+/// M15.9: what a developed cell IS to its administrators (the content
+/// classes the specialization contract prices).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ContentClass {
+    Urban,
+    Agro,
+    Industry,
+    Port,
+}
+
+/// ContentClass in array order (FlowState.part_class_by indexes).
+pub const CONTENT_CLASSES: [ContentClass; 4] = [
+    ContentClass::Urban,
+    ContentClass::Agro,
+    ContentClass::Industry,
+    ContentClass::Port,
+];
+
+impl ContentClass {
+    pub fn label(self) -> &'static str {
+        match self {
+            ContentClass::Urban => "urbano",
+            ContentClass::Agro => "agro",
+            ContentClass::Industry => "industria",
+            ContentClass::Port => "puerto",
+        }
+    }
+}
+
 /// A political partition. Cells reference it by id (index + 1; 0 = none).
-/// Renders as bare paper + boundary pen (the old Recursos-reservoir look);
-/// modifiers/admin-cost live here later.
+/// Renders as bare paper + boundary pen (the old Recursos-reservoir look).
 pub struct PartitionDef {
     pub name: String,
     pub kind: PartitionKind,
     pub color: [f32; 3],
+    /// M15.9: the INVEST response — a reinforced office costs a fixed
+    /// daily premium and absorbs most of the mismatch penalty.
+    pub reinforced: bool,
 }
 
 #[derive(Resource, Default)]
@@ -161,6 +233,7 @@ impl Partitions {
             name,
             kind,
             color: partition_color(kind),
+            reinforced: false,
         });
         self.active = Some(idx);
         idx
@@ -337,6 +410,30 @@ pub enum DepositKind {
 /// Mines & wells must sit within this many km of a matching deposit.
 pub const DEPOSIT_RADIUS_KM: f32 = 6.0;
 
+/// ONE per-cell qualification rule for an exploit: the suitability floor on
+/// its own channel AND (for mines/wells) the deposit within reach of the
+/// CELL. M15.6 step 0 moved the deposit wall here from carve time — carving
+/// no longer knows the exploit (delimit-then-decide), so develop, growth,
+/// switch-survival and the menu all ask this same question.
+pub(crate) fn exploit_cell_ok(
+    suit: Option<&crate::suitability::Suitability>,
+    deposits: &Deposits,
+    e: Exploit,
+    c: usize,
+    r: usize,
+) -> bool {
+    if let Some(dk) = e.deposit_kind() {
+        let p = Vec2::new(X0 + (c as f32 + 0.5) * CELL, Z0 + (r as f32 + 0.5) * CELL);
+        if !deposits.in_reach(dk, p) {
+            return false;
+        }
+    }
+    match suit {
+        Some(s) => s.score(c, r, e.score()) >= e.floor(),
+        None => true,
+    }
+}
+
 /// Deposit anchors (name, world pos, kind). Data, not areas.
 #[derive(Resource, Default)]
 pub struct Deposits(pub Vec<(String, Vec2, DepositKind)>);
@@ -354,6 +451,40 @@ impl Deposits {
 /// hovering Cafe shows café country, Cana shows cane soil, etc.).
 #[derive(Resource, Default)]
 pub struct HoverExploit(pub Option<Exploit>);
+
+/// All exploits in menu order (Extraer then Manufactura) — indexes the
+/// M15.6 ExploitMenu viability arrays.
+pub const ALL_EXPLOITS: [Exploit; 11] = [
+    Exploit::Cana,
+    Exploit::Cafe,
+    Exploit::Madera,
+    Exploit::Cantera,
+    Exploit::Niquel,
+    Exploit::Tabaco,
+    Exploit::Petroleo,
+    Exploit::Cultivos,
+    Exploit::Central,
+    Exploit::Aserradero,
+    Exploit::Refineria,
+];
+
+pub(crate) fn menu_idx(e: Exploit) -> usize {
+    ALL_EXPLOITS.iter().position(|x| *x == e).unwrap()
+}
+
+/// M15.6 step 0 (delimit-then-decide): per-exploit viability of the ACTIVE
+/// Económica, computed from its own cell data — qualifying cells (score >=
+/// floor; deposit exploits also need the deposit in reach PER CELL) and
+/// projected t/día (Σ suitability, the yield the census would pay). Written
+/// by update_panel when the selection changes; ui_highlight reads it to
+/// gray out menu options with nothing to offer.
+#[derive(Resource, Default)]
+pub struct ExploitMenu {
+    /// Which área the arrays describe (None = no Económica selected).
+    pub area: Option<usize>,
+    pub cells: [usize; 11],
+    pub tons: [f32; 11],
+}
 
 /// Explicit guide-overlay selector (the "Guia:" UI group). Separates WHAT
 /// the map explains from WHAT the player is doing: Auto follows the tool

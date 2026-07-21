@@ -278,6 +278,9 @@ pub(crate) fn update_econ_ui(
     speed: Res<SimSpeed>,
     fuel: Res<FuelReserve>,
     flow: Res<FlowState>,
+    obras: Res<Obras>,
+    debt: Res<Debt>,
+    fiscal: Res<Fiscal>,
     tech: Res<crate::tech::TechState>,
     refs: Res<EconUiRefs>,
     mut texts: Query<&mut Text>,
@@ -302,10 +305,16 @@ pub(crate) fn update_econ_ui(
         refs.pause_txt,
         if clock.paused { ">" } else { "||" }.to_string(),
     );
-    set(refs.money, fmt_money(treasury.0));
+    // M15.6 debt-lite: the number in the red announces its state.
     set(
-        refs.flows,
-        if flow.produced > 0.0 {
+        refs.money,
+        if debt.austerity {
+            format!("{}  AUSTERIDAD", fmt_money(treasury.0))
+        } else {
+            fmt_money(treasury.0)
+        },
+    );
+    let mut flows_line = if flow.produced > 0.0 {
             // M5.5: name the goods whose world quota is full — the chip
             // must say WHY more fields no longer mean more income.
             let full: Vec<&str> = (0..NGOODS)
@@ -327,19 +336,26 @@ pub(crate) fn update_econ_ui(
             )
         } else {
             "Sin produccion (desarrolla una Economica)".to_string()
-        },
-    );
+        };
+    // M15.5: how many cells are under construction right now (the pacing
+    // brake made visible — building costs time, not just money).
+    if !obras.is_empty() {
+        flows_line.push_str(&format!("  Obras {}", obras.len()));
+    }
+    set(refs.flows, flows_line);
     // The DAILY LEDGER: venta minus every standing bill and the import
     // spend = neto operativo. Import orders buy with whatever remains, so
     // a booming export line with neto ~$0 means "the ration is eating the
     // budget" — say it in numbers, not as a frozen treasury.
-    let neto = flow.income
+    let neto = flow.income + fiscal.today
         - flow.wages
         - flow.admin
         - tech.edu_cost
         - flow.maint_cost
         - flow.spend_food
-        - flow.spend_fuel;
+        - flow.spend_fuel
+        - flow.spend_obras
+        - debt.interest_today;
     set(
         refs.costs,
         if flow.income > 0.0
@@ -347,8 +363,11 @@ pub(crate) fn update_econ_ui(
             || flow.spend_food > 0.0
             || flow.spend_fuel > 0.0
         {
+            // M15.7ii: the tax-shaped income opens the line — the ledger
+            // reads ingresos -> gastos -> neto in one sweep.
             let mut s = format!(
-                "Gastos/dia: sal {}  adm {}  edu {}  mant {}",
+                "tarifas +{}  Gastos/dia: sal {}  adm {}  edu {}  mant {}",
+                fmt_money(fiscal.today),
                 fmt_money(flow.wages),
                 fmt_money(flow.admin),
                 fmt_money(tech.edu_cost),
@@ -359,6 +378,12 @@ pub(crate) fn update_econ_ui(
             }
             if flow.spend_fuel > 0.5 {
                 s.push_str(&format!("  fuel {}", fmt_money(flow.spend_fuel)));
+            }
+            if flow.spend_obras > 0.5 {
+                s.push_str(&format!("  obras {}", fmt_money(flow.spend_obras)));
+            }
+            if debt.interest_today > 0.5 {
+                s.push_str(&format!("  interes {}", fmt_money(debt.interest_today)));
             }
             s.push_str(&format!(
                 "  ->  neto {}{}/dia",

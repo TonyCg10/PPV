@@ -134,12 +134,19 @@ pub(crate) fn day_tick(
         Res<crate::urbanism::Partitions>,
         Res<crate::tech::TechState>,
         Res<Maintenance>,
+        (
+            ResMut<Obras>,
+            ResMut<Debt>,
+            ResMut<Fiscal>,
+            Res<crate::urbanism::Divisions>,
+        ),
     ),
     mut ticker: ResMut<Ticker>,
     mut embargo_fired: Local<bool>,
     mut edges: Local<TickerEdges>,
 ) {
-    let (market, orders, upgrades, policy, partitions, techst, maint) = market;
+    let (market, orders, upgrades, policy, partitions, techst, maint, extras) = market;
+    let (mut obras, mut debt, mut fiscal, divisions) = extras;
     if clock.paused || !grid.ready || !timer.0.just_finished() {
         return;
     }
@@ -168,26 +175,61 @@ pub(crate) fn day_tick(
     if now - flow.last_solve >= SOLVE_EVERY_S || flow.paths_seen != net.paths.len() {
         if let Some(f) = field.as_deref() {
             let day = clock.day;
+            // M15.6 debt-lite: austerity saps crew morale (labor only —
+            // goods still move; the country works sad, not stopped).
+            let morale = if debt.austerity { AUSTERITY_MORALE } else { 1.0 };
             solve_flows(
                 &grid,
                 &areas,
                 f,
                 suit.as_deref(),
                 fuel.factor,
+                morale,
                 day,
                 &market,
                 &upgrades,
                 *policy,
                 &partitions,
+                &divisions,
                 &techst,
+                &mut obras,
                 &mut flow,
                 &mut pop,
             );
             flow.last_solve = now;
             flow.paths_seen = net.paths.len();
+            // M15.5: apply any obra the materials just finished. A completed
+            // road/dev cell changes routing (or opens new growth) — force a
+            // re-solve next tick so the country feels it.
+            let (built, starving) = finalize_obras(&mut obras, &mut grid);
+            if built > 0 {
+                flow.last_solve = 0.0;
+                tick_event(
+                    &mut ticker,
+                    clock.day,
+                    format!("OBRA TERMINADA: {} celda(s) construida(s)", built),
+                );
+            }
+            let starving = starving && !obras.is_empty();
+            if starving && !edges.obras_starving {
+                tick_event(
+                    &mut ticker,
+                    clock.day,
+                    format!(
+                        "OBRAS SIN MATERIALES: {} obra(s) esperan aridos/tablones — desarrolla una Cantera/Aserradero conectada",
+                        obras.len()
+                    ),
+                );
+            }
+            edges.obras_starving = starving;
         }
     }
     treasury.0 += flow.income;
+    // M15.7ii: the Servicios stream collects with the day's income — rate ×
+    // base (housed pops). The other revenue form is venta itself (state
+    // ownership surrenders the whole surplus); see treasury.rs Fiscal.
+    fiscal.today = flow.pop_by.iter().sum::<f32>() as f64 * fiscal.servicios_rate;
+    treasury.0 += fiscal.today;
     // M10: the wage bill is real (B2) — every assigned worker earns
     // WAGE_DAY daily. Broke still pays (the deficit shows in the chip);
     // scarcity bites through development stalls, not unpaid crews.
@@ -201,7 +243,13 @@ pub(crate) fn day_tick(
     // 2026-07-18). tech_daily computes the cost; this is the one charge.
     treasury.0 -= techst.edu_cost;
     // M15: the repair crews bill per network cell, with the fixed costs.
-    let (maint_rate, maint_recov) = maint.rates();
+    // M15.6 debt-lite: AUSTERIDAD auto-cuts the crews to zero-spend (the
+    // roads decay while the debt stands — neglect is the interest in kind).
+    let (maint_rate, maint_recov) = if debt.austerity {
+        Maintenance::Off.rates()
+    } else {
+        maint.rates()
+    };
     // PPV_WEAR=<mult> accelerates decay (breakage testing).
     let wear_mult: f32 = std::env::var("PPV_WEAR")
         .ok()
@@ -287,6 +335,7 @@ pub(crate) fn day_tick(
                 migrants += come;
             }
         }
+        pop.migrants_today = migrants;
         if std::env::var("PPV_ECON_DEBUG").is_ok() && migrants > 0.0 {
             println!(
                 "[POB:DBG] dia {}: {:.1} migrantes, rural {:.0}, casas {:.0}/{:.0}",
@@ -497,6 +546,111 @@ pub(crate) fn day_tick(
         );
     }
 
+    // --- M15.6: obras material imports (the bootstrap floor) ---------------
+    // The sweep falsified domestic-only v1 on the DEFAULT start (dev obras
+    // need tablones; tablones need an aserradero; the aserradero's madera
+    // field needs tablones to grow — circular). The spec's own mitigation:
+    // shortfalls import through dock throughput and the M7 channels —
+    // expensive (weigh the ratios vs a $3k dev cell) but never zero. An
+    // island without quarries builds; a domestic cantera is strictly
+    // cheaper. Imported tons land at the docks and fill sites abstractly
+    // (nearly-done first) — the map decision stays with the domestic flow.
+    flow.spend_obras = 0.0;
+    // Bread before bricks: the construction program is discretionary — it
+    // never buys on debt (the ration and fuel orders run first each day and
+    // spend from a till obras can only touch while it is in the black).
+    if !obras.is_empty() && flow.has_dock && treasury.0 > 0.0 {
+        for (mat, good) in [(0usize, Good::Cantera), (1usize, Good::Tablones)] {
+            let mut want = obras.shortfall(mat);
+            if want <= 0.5 {
+                continue;
+            }
+            let mut bought = 0.0f32;
+            for gray in [false, true] {
+                if !gray && fuel.embargo {
+                    continue; // the embargo closes the BLOC for everything
+                }
+                let price = market.buy(good, gray);
+                let mut avail = market.avail(good, gray);
+                for (ai, free) in port_free.iter_mut() {
+                    if want <= 0.5 || avail <= 0.5 {
+                        break;
+                    }
+                    let afford = (treasury.0 / price).max(0.0) as f32;
+                    let lot = want.min(avail).min(*free).min(afford);
+                    if lot <= 0.0 {
+                        continue;
+                    }
+                    treasury.0 -= lot as f64 * price;
+                    flow.spend_obras += lot as f64 * price;
+                    want -= lot;
+                    avail -= lot;
+                    *free -= lot;
+                    flow.import_by[*ai] += lot;
+                    bought += lot;
+                }
+            }
+            if bought > 0.0 {
+                obras.import_fill(mat, bought);
+            }
+        }
+    }
+
+    // --- M15.6 step 1: debt-lite (ruled 2026-07-18, option b) --------------
+    // After ALL the day's spending: a negative balance accrues interest
+    // (the number visibly worsens) and past AUSTERITY_AT the state enters
+    // AUSTERIDAD (edu/maintenance auto-cut, morale hit) until it recovers
+    // above AUSTERITY_EXIT. Ticker announces both transitions.
+    debt.interest_today = if treasury.0 < 0.0 {
+        let interest = -treasury.0 * DEBT_INTEREST_YR / 365.0;
+        treasury.0 -= interest;
+        interest
+    } else {
+        0.0
+    };
+    if !debt.austerity && treasury.0 < AUSTERITY_AT {
+        debt.austerity = true;
+        tick_event(
+            &mut ticker,
+            clock.day,
+            format!(
+                "AUSTERIDAD: la deuda pasa de {} — educacion y mantenimiento se cortan, la moral cae ({}% obreros)",
+                fmt_money(AUSTERITY_AT),
+                (AUSTERITY_MORALE * 100.0) as i32
+            ),
+        );
+    } else if debt.austerity && treasury.0 > AUSTERITY_EXIT {
+        debt.austerity = false;
+        tick_event(
+            &mut ticker,
+            clock.day,
+            "Fin de la AUSTERIDAD: la deuda vuelve a niveles manejables — presupuestos restaurados",
+        );
+    }
+
+    // PPV_LEDGER=1 — the balance-pass measurement probe: one national
+    // ledger line per game month (the M15.6 calibration sweep reads these;
+    // the chip shows the same numbers live).
+    if clock.day % 30 == 0 && std::env::var("PPV_LEDGER").is_ok() {
+        println!(
+            "[LEDGER] dia {}: caja {} | venta {}/d tarifas {} sal {} adm {} edu {} mant {} comida {} fuel {} matimport {} interes {} | obras {} empleo {:.0}%",
+            clock.day,
+            fmt_money(treasury.0),
+            fmt_money(flow.income),
+            fmt_money(fiscal.today),
+            fmt_money(flow.wages),
+            fmt_money(flow.admin),
+            fmt_money(techst.edu_cost),
+            fmt_money(flow.maint_cost),
+            fmt_money(flow.spend_food),
+            fmt_money(flow.spend_fuel),
+            fmt_money(flow.spend_obras),
+            fmt_money(debt.interest_today),
+            obras.len(),
+            flow.employment * 100.0
+        );
+    }
+
     // --- M8: the ticker reports TRANSITIONS, not states --------------------
     let day = clock.day;
     if docks_choked && !edges.docks_choked {
@@ -561,6 +715,24 @@ pub(crate) fn day_tick(
         );
     }
     edges.fuel_throttled = throttled;
+    // M15.9: how many offices tipped into the output-penalty band — the
+    // recurring "reform your administration" nudge (transition only).
+    let overloaded = flow
+        .part_mismatch_by
+        .iter()
+        .filter(|&&m| m >= OUTPUT_MISMATCH_AT)
+        .count();
+    if overloaded > edges.overloaded_parts {
+        tick_event(
+            &mut ticker,
+            day,
+            format!(
+                "BUROCRACIA: {} particion(es) sobrecargadas por mezcla de tipo — subdivide, Reforzada, o tolera",
+                overloaded
+            ),
+        );
+    }
+    edges.overloaded_parts = overloaded;
 }
 
 /// Last tick's booleans — the ticker only speaks when something CHANGES.
@@ -574,5 +746,8 @@ pub struct TickerEdges {
     ports_full: bool,
     fuel_throttled: bool,
     docks_choked: bool,
+    obras_starving: bool,
+    /// M15.9: count of partitions in the output-penalty band.
+    overloaded_parts: usize,
 }
 

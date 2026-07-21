@@ -1,19 +1,106 @@
 //! Toolbar + Guia/Capas panels layout, window title (M15.4).
 
 use super::*;
+use bevy::ui::RelativeCursorPosition;
 use bevy::window::PrimaryWindow;
+
+// === MOVEABLE PANELS ===========================================================
+// The corner HUD (toolbar, Guia/Capas, econ chip, ticker, status) stays put;
+// the panels that EMERGE or sit mid-edge (select, particion/division rollup,
+// policy, Datos, Mercado) can be repositioned. Grab a panel anywhere on its
+// body (buttons still click); it follows the cursor 1:1, so the grabbed point
+// never leaves the pointer — no clamping needed.
+
+/// Marker: this panel root can be dragged.
+#[derive(Component)]
+pub(crate) struct DraggablePanel;
+
+/// The active drag: which panel + the cursor last frame (deltas move it 1:1).
+/// Read by paint_zones so a drag that wanders onto the map doesn't paint.
+#[derive(Resource, Default)]
+pub struct PanelDrag {
+    pub active: Option<Entity>,
+    last: Vec2,
+}
+
+/// Move one axis: whichever side is pinned in Px gets nudged. `right`/`bottom`
+/// are offsets from the FAR edge, so they move the opposite way to the cursor.
+fn nudge_axis(near: &mut Val, far: &mut Val, d: f32) {
+    if let Val::Px(v) = *near {
+        *near = Val::Px(v + d);
+    } else if let Val::Px(v) = *far {
+        *far = Val::Px(v - d);
+    } else {
+        *near = Val::Px(d); // neither pinned: establish a near offset
+    }
+}
+
+/// Drag the moveable panels. RelativeCursorPosition gives geometry-based
+/// hover (a child text node can't steal the hit); ComputedNode.stack_index
+/// picks the topmost when panels overlap; a press consumed by a Button is
+/// left to that button.
+pub(crate) fn drag_panels(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    btns: Query<&Interaction, With<Button>>,
+    panels: Query<(Entity, &ComputedNode, &RelativeCursorPosition), With<DraggablePanel>>,
+    mut nodes: Query<&mut Node>,
+    mut drag: ResMut<PanelDrag>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    if buttons.just_released(MouseButton::Left) {
+        drag.active = None;
+        return;
+    }
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    // Continue a live drag by the cursor delta.
+    if let Some(e) = drag.active {
+        if !buttons.pressed(MouseButton::Left) {
+            drag.active = None;
+            return;
+        }
+        let d = cursor - drag.last;
+        drag.last = cursor;
+        if let Ok(node) = nodes.get_mut(e) {
+            // Deref the change-detection wrapper ONCE, then take the two
+            // disjoint field borrows (Mut<T> can't DerefMut twice at once).
+            let node = node.into_inner();
+            nudge_axis(&mut node.left, &mut node.right, d.x);
+            nudge_axis(&mut node.top, &mut node.bottom, d.y);
+        }
+        return;
+    }
+    // Start a drag: a fresh press over a draggable panel, not onto a button.
+    if !buttons.just_pressed(MouseButton::Left) {
+        return;
+    }
+    if btns.iter().any(|i| *i == Interaction::Pressed) {
+        return; // that click belongs to a button
+    }
+    if let Some((e, _, _)) = panels
+        .iter()
+        .filter(|(_, _, rel)| rel.cursor_over())
+        .max_by_key(|(_, cn, _)| cn.stack_index())
+    {
+        drag.active = Some(e);
+        drag.last = cursor;
+    }
+}
 
 /// UI toolbar buttons.
 #[derive(Component)]
 pub(crate) enum UiTool {
     Tool(Tool),
     /// "+ <kind>": create a new area of this kind and start carving it.
-    /// (Urbana/Puerto — Economica goes through NewEconomica, exploit-first.)
+    /// M15.6 step 0 (delimit-then-decide): Economica creates EMPTY too —
+    /// carve gates on free land only; selecting it opens the Extraer/
+    /// Manufactura menu informed by the área's own cell data. The M0.5
+    /// exploit-first buttons died here (right at 4 exploits, wrong at 14).
     NewArea(AreaKind),
-    /// M0.5: "+ Economica" asks WHICH exploit up front — the new area is
-    /// born with it, its acceptance glow lights, and carving clips to
-    /// qualifying cells.
-    NewEconomica(Exploit),
     /// M0.5 assist flagship: next map click proposes the boundary of the
     /// connected qualifying region under the cursor (proposes, never does).
     Wand,
@@ -48,6 +135,9 @@ pub(crate) enum UiTool {
     /// M11: repaint the ACTIVE partition's kind (the economic verb —
     /// Especial/Militar/Autonoma carry modifiers).
     PartitionKindSet(PartitionKind),
+    /// M15.9: the INVEST response — reinforce the active partition's
+    /// office (absorbs most of the kind-mismatch penalty for a daily fee).
+    AdminReinforce(bool),
     /// M10: national food allocation (Casa/Equilibrio/Exportar).
     FoodPolicySet(crate::market::FoodPolicy),
     /// M12: education budget level (raises literacy, costs daily).
@@ -58,10 +148,14 @@ pub(crate) enum UiTool {
     AdoptTech(crate::tech::Tech),
     /// M15: toggle the infrastructure-condition overlay ("Estado").
     EstadoToggle,
+    /// M15.5: toggle the construction-sites overlay ("Obras").
+    ObrasToggle,
     /// M15: set the national maintenance budget.
     MaintSet(crate::economy::Maintenance),
     /// M13: toggle the stats/plans panel ("Datos").
     StatsToggle,
+    /// M15.8: toggle the world-market panel ("Mercado").
+    MarketToggle,
     /// M13: plan-builder selections + the publish verb.
     PlanMetricSet(crate::plans::PlanMetric),
     PlanMultSet(u8),
@@ -86,6 +180,9 @@ pub(crate) struct UiRefs {
     /// M13: stats/plans panel root + its text body.
     pub(crate) spanel: Entity,
     pub(crate) spanel_label: Entity,
+    /// M15.8: world-market panel root + text body ("Mercado").
+    pub(crate) mpanel: Entity,
+    pub(crate) mpanel_label: Entity,
     /// Status line (bottom-left, above the toolbar).
     pub(crate) status_label: Entity,
 }
@@ -149,6 +246,9 @@ pub(crate) fn update_title(
 pub(crate) const BTN_BG: Color = Color::srgb(0.17, 0.18, 0.22);
 pub(crate) const BTN_BG_NEWDIV: Color = Color::srgb(0.16, 0.28, 0.22);
 pub(crate) const BTN_BG_NEWAREA: Color = Color::srgb(0.20, 0.22, 0.30);
+/// M15.6 step 0: menu options with nothing to offer here (0 qualifying
+/// cells / deposit out of reach) render dimmed — grayed out, still visible.
+pub(crate) const BTN_BG_DISABLED: Color = Color::srgb(0.11, 0.11, 0.13);
 
 fn toolbar_button(p: &mut ChildSpawnerCommands, marker: UiTool, bg: Color, label: &str) {
     p.spawn((
@@ -244,9 +344,8 @@ pub(crate) fn setup_ui(mut commands: Commands) {
                 );
             });
             // Row 1 — create areas ("+ <kind>" -> new area -> carve it).
-            // Economica asks WHICH exploit up front (M0.5): the choice IS
-            // the button, and its acceptance glow lights on creation.
-            // M9: mills ("+ Industria") are Económicas that transform.
+            // M15.6 step 0: ONE "+ Economica" (delimit-then-decide) — the
+            // exploit/mill choice moved to the select panel's informed menu.
             col.spawn(Node {
                 column_gap: Val::Px(6.0),
                 align_items: AlignItems::Center,
@@ -255,23 +354,8 @@ pub(crate) fn setup_ui(mut commands: Commands) {
             .with_children(|p| {
                 group_label(p, "Crear:");
                 toolbar_button(p, UiTool::NewArea(AreaKind::Urbana), BTN_BG_NEWAREA, "+ Urbana");
+                toolbar_button(p, UiTool::NewArea(AreaKind::Economica), BTN_BG_NEWAREA, "+ Economica");
                 toolbar_button(p, UiTool::NewArea(AreaKind::Puerto), BTN_BG_NEWAREA, "+ Puerto");
-                group_label(p, "+ Industria:");
-                for e in MILL_EXPLOITS {
-                    toolbar_button(p, UiTool::NewEconomica(e), BTN_BG_NEWAREA, e.label());
-                }
-            });
-            // Row 1b — the raw exploits (M9 grew them past one row's width).
-            col.spawn(Node {
-                column_gap: Val::Px(6.0),
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .with_children(|p| {
-                group_label(p, "+ Economica:");
-                for e in RAW_EXPLOITS {
-                    toolbar_button(p, UiTool::NewEconomica(e), BTN_BG_NEWAREA, e.label());
-                }
             });
             // Row 2 — brush/stamps + the map modes.
             col.spawn(Node {
@@ -341,7 +425,9 @@ pub(crate) fn setup_ui(mut commands: Commands) {
             toolbar_button(p, UiTool::FlowsToggle, BTN_BG, "Flujos");
             toolbar_button(p, UiTool::LoadToggle, BTN_BG, "Carga");
             toolbar_button(p, UiTool::EstadoToggle, BTN_BG, "Estado");
+            toolbar_button(p, UiTool::ObrasToggle, BTN_BG, "Obras");
             toolbar_button(p, UiTool::StatsToggle, BTN_BG, "Datos");
+            toolbar_button(p, UiTool::MarketToggle, BTN_BG, "Mercado");
         });
     // Selected-area panel (bottom-right): name + convert/develop actions.
     let mut panel_label = None;
@@ -405,7 +491,7 @@ pub(crate) fn setup_ui(mut commands: Commands) {
             })
             .with_children(|row| {
                 row.spawn((
-                    Text::new("Desarrollar:"),
+                    Text::new("Extraer:"),
                     TextFont {
                         font_size: 12.0,
                         ..default()
@@ -422,7 +508,7 @@ pub(crate) fn setup_ui(mut commands: Commands) {
             })
             .with_children(|row| {
                 row.spawn((
-                    Text::new("Industria:"),
+                    Text::new("Manufactura:"),
                     TextFont {
                         font_size: 12.0,
                         ..default()
@@ -486,13 +572,25 @@ pub(crate) fn setup_ui(mut commands: Commands) {
                     toolbar_button(row, UiTool::PartitionKindSet(k), BTN_BG, k.label());
                 }
             });
+            // M15.9: the three-way burocracia response — subdivide is a
+            // repaint, tolerate is doing nothing; INVEST is this row.
+            p.spawn(Node {
+                column_gap: Val::Px(4.0),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|row| {
+                group_label(row, "Admin:");
+                toolbar_button(row, UiTool::AdminReinforce(false), BTN_BG, "Base");
+                toolbar_button(row, UiTool::AdminReinforce(true), BTN_BG, "Reforzada");
+            });
         })
         .id();
     // M10/M12: NATIONAL POLICY panel (right, under the partition panel):
     // food allocation, education budget, the focus bet, and the tech list
     // — every national verb as a visible button (Toni's rule).
     let mut policy_label = None;
-    commands
+    let policy_panel = commands
         .spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -564,7 +662,8 @@ pub(crate) fn setup_ui(mut commands: Commands) {
                     toolbar_button(r, UiTool::AdoptTech(*t), BTN_BG, t.label());
                 }
             });
-        });
+        })
+        .id();
     // M13: STATS + PLANS panel (left, under the ticker; "Datos" toggles).
     // Sparklines of the daily history, the active plans with progress, and
     // the button-built plan draft — author, pursue, be judged.
@@ -625,6 +724,39 @@ pub(crate) fn setup_ui(mut commands: Commands) {
             });
         })
         .id();
+    // M15.8: WORLD MARKET panel ("Mercado" toggles): the per-good table —
+    // prices (event-marked), sold vs cap, import channels — plus the
+    // standing orders and what they executed today. The spreadsheet the
+    // player plays against, on screen at last.
+    let mut mpanel_label = None;
+    let mpanel = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(360.0),
+                top: Val::Px(240.0),
+                padding: UiRect::all(Val::Px(8.0)),
+                flex_direction: FlexDirection::Column,
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.07, 0.08, 0.10, 0.92)),
+            Interaction::default(),
+        ))
+        .with_children(|col| {
+            mpanel_label = Some(
+                col.spawn((
+                    Text::new("Mercado"),
+                    TextFont {
+                        font_size: 12.0,
+                        ..default()
+                    },
+                    TextColor(Color::srgb(0.85, 0.86, 0.80)),
+                ))
+                .id(),
+            );
+        })
+        .id();
     // Status line: last action feedback, always visible above the toolbar.
     let status_label = commands
         .spawn((
@@ -648,6 +780,13 @@ pub(crate) fn setup_ui(mut commands: Commands) {
             ));
         })
         .id();
+    // Make the emerging/mid-edge panels moveable (the corner HUD stays put).
+    // RelativeCursorPosition needs to share the entity with the panel's Node.
+    for e in [panel, ppanel, policy_panel, spanel, mpanel] {
+        commands
+            .entity(e)
+            .insert((DraggablePanel, RelativeCursorPosition::default()));
+    }
     commands.insert_resource(UiRefs {
         chip_swatch: chip_swatch.expect("chip swatch spawned"),
         chip_label: chip_label.expect("chip label spawned"),
@@ -658,6 +797,8 @@ pub(crate) fn setup_ui(mut commands: Commands) {
         policy_label: policy_label.expect("policy label spawned"),
         spanel,
         spanel_label: spanel_label.expect("spanel label spawned"),
+        mpanel,
+        mpanel_label: mpanel_label.expect("mpanel label spawned"),
         status_label,
     });
 }

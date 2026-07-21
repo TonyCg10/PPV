@@ -173,6 +173,8 @@ pub(crate) fn paint_zones(
         ResMut<Divisions>,
         Res<MouseCamState>,
         Res<Deposits>,
+        Res<GuideMode>,
+        Res<PanelDrag>,
     ),
     suit: Option<Res<crate::suitability::Suitability>>,
     snap: Res<SnapMode>,
@@ -186,8 +188,12 @@ pub(crate) fn paint_zones(
     ui_interactions: Query<&Interaction>,
     mut status: ResMut<Status>,
 ) {
-    let (mut tool, brush, mut divisions, cam_state, deposits) = ctx;
+    let (mut tool, brush, mut divisions, cam_state, deposits, guide_mode, panel_drag) = ctx;
     if !grid.ready {
+        return;
+    }
+    // A panel drag that wandered off its panel onto the map must not paint.
+    if panel_drag.active.is_some() {
         return;
     }
     let left = buttons.pressed(MouseButton::Left);
@@ -447,7 +453,22 @@ pub(crate) fn paint_zones(
                     );
                     return;
                 }
-                match wand_propose(&grid, suit.as_deref(), &deposits, def.kind, def.exploit, c, r) {
+                // M15.6 step 0: an undecided Económica has no exploit — the
+                // wand floods on the Guia PIN instead (pin Madera, wand the
+                // forest, decide Madera after). The flood needs SOME channel
+                // or free-land floods to the 60k cap.
+                let wand_exploit = def.exploit.or(match *guide_mode {
+                    GuideMode::Pin(e) => Some(e),
+                    _ => None,
+                });
+                if def.kind == AreaKind::Economica && wand_exploit.is_none() {
+                    say(
+                        &mut status,
+                        "Varita sin canal: fija una Guia (Pin) o decide primero que extrae el area (Elegir > menu)",
+                    );
+                    return;
+                }
+                match wand_propose(&grid, suit.as_deref(), &deposits, def.kind, wand_exploit, c, r) {
                     Ok(poly) => {
                         pending.pts = poly;
                         say(

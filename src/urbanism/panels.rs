@@ -29,12 +29,55 @@ pub(crate) fn update_panel(
     flow: Res<crate::economy::FlowState>,
     market: Res<crate::market::WorldMarket>,
     popres: Res<crate::economy::Population>,
+    obras: Res<crate::economy::Obras>,
+    grid: Res<ZoneGrid>,
+    suit: Option<Res<crate::suitability::Suitability>>,
+    deposits: Res<Deposits>,
+    mut menu: ResMut<ExploitMenu>,
     refs: Res<UiRefs>,
     mut nodes: Query<&mut Node>,
     mut texts: Query<&mut Text>,
 ) {
-    if !areas.is_changed() && !flow.is_changed() {
+    if !areas.is_changed() && !flow.is_changed() && !obras.is_changed() {
         return;
+    }
+    // M15.6 step 0: keep the Extraer/Manufactura viability in sync with the
+    // SELECTION (recomputing 11 channels x N cells every flow solve would
+    // scan for nothing — the área's soil doesn't move).
+    let menu_target = areas
+        .active
+        .filter(|&i| areas.list[i].kind == AreaKind::Economica);
+    if menu.area != menu_target {
+        menu.area = menu_target;
+        menu.cells = [0; 11];
+        menu.tons = [0.0; 11];
+        if let Some(sel) = menu_target {
+            let id = (sel + 1) as u16;
+            if let Some((bc0, br0, bc1, br1)) = grid.active {
+                for r in br0..=br1 {
+                    for c in bc0..=bc1 {
+                        if grid.area[r * grid.cols + c] != id {
+                            continue;
+                        }
+                        for (k, e) in ALL_EXPLOITS.iter().enumerate() {
+                            if !exploit_cell_ok(suit.as_deref(), &deposits, *e, c, r) {
+                                continue;
+                            }
+                            menu.cells[k] += 1;
+                            // Extraction projects Σ suitability (what the
+                            // census pays); a mill projects grind capacity.
+                            menu.tons[k] += if e.is_mill() {
+                                crate::market::MILL_IN_PER_CELL
+                            } else {
+                                suit.as_deref()
+                                    .map(|s| s.score(c, r, e.score()))
+                                    .unwrap_or(1.0)
+                            };
+                        }
+                    }
+                }
+            }
+        }
     }
     let Ok(mut node) = nodes.get_mut(refs.panel) else {
         return;
@@ -113,6 +156,58 @@ pub(crate) fn update_panel(
                 };
                 match a.kind {
                     AreaKind::Economica => {
+                        // M15.6 step 0: the informed menu — what THIS soil
+                        // offers, per option, before (or instead of) any
+                        // flow lines. Undecided área: the menu IS the panel.
+                        if menu.area == Some(i) {
+                            let fmt_opts = |mills: bool| -> String {
+                                let mut opts: Vec<(usize, &Exploit)> = ALL_EXPLOITS
+                                    .iter()
+                                    .enumerate()
+                                    .filter(|(_, e)| e.is_mill() == mills)
+                                    .map(|(k, e)| (k, e))
+                                    .collect();
+                                opts.sort_by(|a, b| menu.tons[b.0].total_cmp(&menu.tons[a.0]));
+                                opts.iter()
+                                    .filter(|(k, _)| menu.cells[*k] > 0)
+                                    .take(4)
+                                    .map(|(k, e)| {
+                                        format!(
+                                            "{} {}c {:.0}t/d",
+                                            e.label(),
+                                            menu.cells[*k],
+                                            menu.tons[*k]
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join("  ")
+                            };
+                            let ext = fmt_opts(false);
+                            let man = fmt_opts(true);
+                            if a.exploit.is_none() {
+                                label.push_str("\nELIGE USO (celdas aptas, t/dia proyectadas):");
+                                label.push_str(&format!(
+                                    "\n Extraer: {}",
+                                    if ext.is_empty() { "nada apto aqui".into() } else { ext }
+                                ));
+                                label.push_str(&format!(
+                                    "\n Manufactura: {}",
+                                    if man.is_empty() { "sin suelo edificable".into() } else { man }
+                                ));
+                                label.push_str(
+                                    "\n (botones abajo; los grises no aplican; hover = brillo)",
+                                );
+                            } else if !ext.is_empty() || !man.is_empty() {
+                                // Decided: one compact line — the menu stays
+                                // the reallocation verb when the cupo fills.
+                                label.push_str(&format!(
+                                    "\nReconvertir: {}{}{}",
+                                    ext,
+                                    if !ext.is_empty() && !man.is_empty() { "  " } else { "" },
+                                    man
+                                ));
+                            }
+                        }
                         let prod = flow.produced_by.get(i).copied().unwrap_or(0.0);
                         let exp = flow.exported_by.get(i).copied().unwrap_or(0.0);
                         let unsold = flow.unsold_by.get(i).copied().unwrap_or(0.0);
@@ -326,6 +421,36 @@ pub(crate) fn update_panel(
                         commutes(&mut label, false);
                     }
                 }
+                // M15.5: this área's development obras — how much material
+                // has arrived and why it might be stalled.
+                let id = (i + 1) as u16;
+                let (mut cnt, mut got, mut need, mut deliv, mut reach) =
+                    (0usize, 0.0f32, 0.0f32, 0.0f32, false);
+                for (&iu, s) in &obras.sites {
+                    if s.kind != crate::economy::ObraKind::Dev
+                        || grid.area.get(iu as usize).copied() != Some(id)
+                    {
+                        continue;
+                    }
+                    cnt += 1;
+                    got += s.got_ar + s.got_tb;
+                    need += s.need_ar + s.need_tb;
+                    deliv += s.deliv;
+                    reach |= s.reachable;
+                }
+                if cnt > 0 {
+                    label.push_str(&format!(
+                        "\nEn obra: {} celda(s), materiales {:.0}/{:.0} t ({:.0} t/dia)",
+                        cnt, got, need, deliv
+                    ));
+                    if deliv <= 0.05 {
+                        label.push_str(if reach {
+                            "\nSIN MATERIALES: desarrolla una Cantera/Aserradero conectada — importar por muelle es CARO"
+                        } else {
+                            "\nSIN RUTA de materiales: conecta la obra a una Cantera/Aserradero (tecla 5) — mientras, importa por muelle (caro)"
+                        });
+                    }
+                }
                 t.0 = label;
             }
         }
@@ -342,6 +467,8 @@ pub(crate) fn update_stats_panel(
     plans: Res<crate::plans::Plans>,
     draft: Res<crate::plans::PlanDraft>,
     flow: Res<crate::economy::FlowState>,
+    obras: Res<crate::economy::Obras>,
+    popres: Res<crate::economy::Population>,
     refs: Res<UiRefs>,
     mut nodes: Query<&mut Node>,
     mut texts: Query<&mut Text>,
@@ -409,6 +536,40 @@ pub(crate) fn update_stats_panel(
             tail.iter().map(|x| x.fed).collect(),
         ));
     }
+    // M15.8: the invisible nationals — the obras queue beyond the chip
+    // count, and the population breakdown ([POB] terminal lines on screen).
+    if !obras.sites.is_empty() {
+        let (mut vias, mut rieles, mut devs) = (0usize, 0usize, 0usize);
+        for site in obras.sites.values() {
+            match site.kind {
+                crate::economy::ObraKind::Road => vias += 1,
+                crate::economy::ObraKind::Rail => rieles += 1,
+                crate::economy::ObraKind::Dev => devs += 1,
+            }
+        }
+        s.push_str(&format!(
+            "
+--- OBRAS: {} sitios (via {} / rail {} / desarrollo {})
+faltan {:.0} t aridos, {:.0} t tablones",
+            obras.sites.len(),
+            vias,
+            rieles,
+            devs,
+            obras.shortfall(0),
+            obras.shortfall(1)
+        ));
+    }
+    let housed: f32 = flow.pop_by.iter().sum();
+    if housed > 0.5 {
+        s.push_str(&format!(
+            "
+--- POBLACION: {:.0}k en ciudades, {:.0}k en el campo
+{:+.0} migrantes/dia hacia las ciudades",
+            housed / 1000.0,
+            popres.rural / 1000.0,
+            popres.migrants_today
+        ));
+    }
     if !plans.active.is_empty() {
         s.push_str("
 --- PLANES ---");
@@ -435,6 +596,89 @@ Borrador: {} x{} en {} ano(s) — Publicar lo lanza",
         draft.metric.label(),
         draft.mult,
         draft.years
+    ));
+    if t.0 != s {
+        t.0 = s;
+    }
+}
+
+/// M15.8: the Mercado panel — the per-good table (price with event mark,
+/// sold vs cap, national production, import channels), the standing
+/// orders' executions today, and the embargo state. The spreadsheet the
+/// player plays against, on screen. Refreshes ~1 Hz.
+pub(crate) fn update_market_panel(
+    show: Res<crate::market::ShowMarket>,
+    market: Res<crate::market::WorldMarket>,
+    flow: Res<crate::economy::FlowState>,
+    fuel: Res<crate::economy::FuelReserve>,
+    areas: Res<Areas>,
+    refs: Res<UiRefs>,
+    mut nodes: Query<&mut Node>,
+    mut texts: Query<&mut Text>,
+    mut tick: Local<u32>,
+) {
+    *tick = tick.wrapping_add(1);
+    if *tick % 30 != 0 && !show.is_changed() {
+        return;
+    }
+    let Ok(mut node) = nodes.get_mut(refs.mpanel) else {
+        return;
+    };
+    if !show.0 {
+        node.display = Display::None;
+        return;
+    }
+    node.display = Display::Flex;
+    let Ok(mut t) = texts.get_mut(refs.mpanel_label) else {
+        return;
+    };
+    use crate::market::{Good, GOODS};
+    // National production per good (the per-área arrays, rolled up).
+    let mut prod = [0.0f32; crate::market::NGOODS];
+    for (ai, a) in areas.list.iter().enumerate() {
+        if let Some(e) = a.exploit {
+            prod[Good::from_exploit(e).idx()] +=
+                flow.produced_by.get(ai).copied().unwrap_or(0.0);
+        }
+    }
+    let mut s = format!(
+        "MERCADO MUNDIAL{}",
+        if fuel.embargo {
+            " — EMBARGO: solo canal gris (x2.5)"
+        } else {
+            ""
+        }
+    );
+    s.push_str("\nbien        venta   vendido/cupo   prod    importa b/g");
+    for g in GOODS {
+        let k = g.idx();
+        let cap = flow.market_cap[k];
+        let (ab, ag) = (market.avail(g, false), market.avail(g, true));
+        if cap <= 0.0 && prod[k] <= 0.0 && ab + ag <= 0.0 {
+            continue; // nothing to say about this good today
+        }
+        let ev = if (market.event_mult(g) - 1.0).abs() > 0.01 { "*" } else { "" };
+        s.push_str(&format!(
+            "\n{:<10} {:>6}{} {:>6.0}/{:<6.0} {:>6.0}   {}",
+            g.label(),
+            format!("${:.0}", market.sell(g)),
+            ev,
+            flow.market_sold[k],
+            cap,
+            prod[k],
+            if ab + ag > 0.0 {
+                format!("{:.0}/{:.0} t", ab, ag)
+            } else {
+                "-".into()
+            }
+        ));
+    }
+    s.push_str("\n(* = precio movido por eventos del mundo)");
+    s.push_str(&format!(
+        "\nORDENES hoy: fuel {}  comida {}  materiales {}",
+        crate::economy::fmt_money(flow.spend_fuel),
+        crate::economy::fmt_money(flow.spend_food),
+        crate::economy::fmt_money(flow.spend_obras)
     ));
     if t.0 != s {
         t.0 = s;
@@ -469,31 +713,152 @@ pub(crate) fn update_policy_panel(
     }
 }
 
-/// M11: show/refresh the selected-partition panel — its kind, what the
-/// kind DOES, and how much of the country's admin drag it carries.
+/// M11 + M15.8: the POLITICAL panel — a partition shows its kind,
+/// modifiers and CUENTA (the director/08 rollup-ledger model, displayed
+/// at last); with the Division tool a division shows ITS cuenta. Every
+/// área homes to a partition/división (partition_id / division_id), so
+/// the rollup is a sum over the flow arrays.
 pub(crate) fn update_partition_panel(
     partitions: Res<Partitions>,
+    divisions: Res<Divisions>,
+    tool: Res<PaintTool>,
+    areas: Res<Areas>,
+    flow: Res<crate::economy::FlowState>,
     refs: Res<UiRefs>,
     mut nodes: Query<&mut Node>,
     mut texts: Query<&mut Text>,
 ) {
-    if !partitions.is_changed() {
+    if !partitions.is_changed()
+        && !divisions.is_changed()
+        && !tool.is_changed()
+        && !flow.is_changed()
+    {
         return;
     }
     let Ok(mut node) = nodes.get_mut(refs.ppanel) else {
         return;
     };
+    // The rollup ledger: every área whose home id matches, summed.
+    let cuenta = |matches: &dyn Fn(&AreaDef) -> bool| -> String {
+        let (mut urb, mut eco, mut pto) = (0usize, 0usize, 0usize);
+        let (mut pop, mut homes) = (0.0f32, 0.0f32);
+        let (mut dem, mut asg) = (0.0f32, 0.0f32);
+        let (mut prod, mut exp) = (0.0f32, 0.0f32);
+        for (ai, a) in areas.list.iter().enumerate() {
+            if !matches(a) {
+                continue;
+            }
+            match a.kind {
+                AreaKind::Urbana => urb += 1,
+                AreaKind::Economica => eco += 1,
+                AreaKind::Puerto => pto += 1,
+            }
+            pop += flow.pop_by.get(ai).copied().unwrap_or(0.0);
+            homes += flow.housing_by.get(ai).copied().unwrap_or(0.0);
+            dem += flow.demand_by.get(ai).copied().unwrap_or(0.0);
+            asg += flow.assigned_by.get(ai).copied().unwrap_or(0.0);
+            prod += flow.produced_by.get(ai).copied().unwrap_or(0.0);
+            exp += flow.exported_by.get(ai).copied().unwrap_or(0.0);
+        }
+        if urb + eco + pto == 0 {
+            return "\nCUENTA: sin areas dentro".to_string();
+        }
+        let mut s = format!(
+            "\nCUENTA: {} areas ({} urb, {} eco, {} pto)",
+            urb + eco + pto,
+            urb,
+            eco,
+            pto
+        );
+        if homes > 0.5 {
+            s.push_str(&format!("\nPob {:.0} / {:.0} casas", pop, homes));
+        }
+        if dem > 0.5 {
+            s.push_str(&format!(
+                "\nEmpleo {:.0}/{:.0}  salarios {}/d",
+                asg,
+                dem,
+                crate::economy::fmt_money(asg as f64 * crate::market::WAGE_DAY)
+            ));
+        }
+        if prod > 0.05 {
+            s.push_str(&format!(
+                "\nProduce {:.0} t/d, exporta {:.0} t/d",
+                prod, exp
+            ));
+        }
+        s
+    };
+    // With the Division tool, the panel speaks for the DIVISION.
+    if tool.0 == Tool::Division {
+        if let Some(d) = divisions.active {
+            node.display = Display::Flex;
+            if let Ok(mut t) = texts.get_mut(refs.ppanel_label) {
+                let id = (d + 1) as u16;
+                t.0 = format!(
+                    "{} - Division{}",
+                    ascii_safe(&divisions.list[d].name),
+                    cuenta(&|a: &AreaDef| a.division_id == id)
+                );
+            }
+            return;
+        }
+        node.display = Display::None;
+        return;
+    }
     match partitions.active {
         Some(p) => {
             node.display = Display::Flex;
             if let Ok(mut t) = texts.get_mut(refs.ppanel_label) {
                 let def = &partitions.list[p];
+                let id = (p + 1) as u16;
+                // M15.9: the burocracia why-line — carga administrativa,
+                // effective mismatch, the dominant offending content class.
+                let admin = flow.part_admin_by.get(p).copied().unwrap_or(0.0);
+                let mm = flow.part_mismatch_by.get(p).copied().unwrap_or(1.0);
+                let classes = flow.part_class_by.get(p).copied().unwrap_or([0; 4]);
+                let total: u32 = classes.iter().sum();
+                let mut buro = format!(
+                    "\nBurocracia {}/dia (mezcla x{:.2}{})",
+                    crate::economy::fmt_money(admin as f64),
+                    mm,
+                    if def.reinforced { ", Reforzada" } else { "" }
+                );
+                if mm > 1.15 && total > 0 {
+                    // Name the worst-fit class as a share (the "40% urbano
+                    // en particion Campo -> x1.8" the ruling asked for).
+                    let worst = crate::urbanism::CONTENT_CLASSES
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, c)| def.kind.mismatch(**c) > 1.05)
+                        .max_by_key(|(k, _)| classes[*k]);
+                    if let Some((k, c)) = worst {
+                        if classes[k] > 0 {
+                            buro.push_str(&format!(
+                                "\nmezcla: {:.0}% {} en particion {} -> mas admin{}",
+                                100.0 * classes[k] as f32 / total as f32,
+                                c.label(),
+                                def.kind.label(),
+                                if mm >= crate::economy::OUTPUT_MISMATCH_AT {
+                                    " y -15% produccion"
+                                } else {
+                                    ""
+                                }
+                            ));
+                            buro.push_str(
+                                "\nresponde: subdivide, Reforzada, o tolera (degrada, no bloquea)",
+                            );
+                        }
+                    }
+                }
                 t.0 = format!(
                     "{} - {}
-{}",
+{}{}{}",
                     ascii_safe(&def.name),
                     def.kind.label(),
-                    def.kind.mods_label()
+                    def.kind.mods_label(),
+                    buro,
+                    cuenta(&|a: &AreaDef| a.partition_id == id)
                 );
             }
         }
